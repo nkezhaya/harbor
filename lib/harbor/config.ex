@@ -17,6 +17,10 @@ defmodule Harbor.Config do
     Application.fetch_env!(:harbor, :email_from)
   end
 
+  def checkout_callbacks do
+    Application.get_env(:harbor, :checkout_callbacks, Harbor.Checkout.DefaultCallbacks)
+  end
+
   def tax_provider do
     Application.get_env(:harbor, :tax_provider, Harbor.Tax.TaxProvider.Stripe)
   end

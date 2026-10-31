@@ -1,3 +1,5 @@
+Mox.defmock(Harbor.CheckoutCallbacksMock, for: Harbor.Checkout.Callbacks)
+Application.put_env(:harbor, :checkout_callbacks, Harbor.CheckoutCallbacksMock)
 Mox.defmock(Harbor.Tax.TaxProviderMock, for: Harbor.Tax.TaxProvider)
 Application.put_env(:harbor, :tax_provider, Harbor.Tax.TaxProviderMock)
 

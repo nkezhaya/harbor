@@ -149,3 +149,29 @@ children = [
   MyAppWeb.Endpoint
 ]
 ```
+
+### Checkout tax address policy
+
+By default, tax preparation uses the checkout order's shipping address. For
+orders without one, configure a host callback module:
+
+```elixir
+defmodule MyApp.CheckoutCallbacks do
+  use Harbor.Checkout.Callbacks
+
+  @impl true
+  def tax_address(scope, session) do
+    super(scope, session) || %{country: "US", region: "CA", postal_code: "94103"}
+  end
+end
+
+config :harbor, :checkout_callbacks, MyApp.CheckoutCallbacks
+```
+
+The callback receives the actual caller scope and preloaded session outside write
+transactions. `super/2` preserves shipping-address precedence; an override may
+instead choose a different address based on scope/session. Return an atom-keyed
+map with `country` and optional `region`/`postal_code`, or `nil` if no address is
+available. `nil` prevents tax preparation. This
+policy does not change the customer's shipping address. Normal checkout actions
+prepare pricing; customers review finalized tax before submitting an order.
