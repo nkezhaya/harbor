@@ -915,6 +915,7 @@ defmodule Harbor.Migration.V01 do
     create table(:orders, primary_key: false) do
       add :id, :binary_id, primary_key: true, default: fragment("uuidv7()")
       add :status, :string, null: false, default: "draft"
+      add :lock_version, :integer, null: false, default: 1
       add :number, :string, null: false
       add :customer_id, references(:customers, type: :binary_id)
       add :email, :string

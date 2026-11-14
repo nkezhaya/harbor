@@ -19,6 +19,7 @@ defmodule Harbor.Orders.Order do
       values: [:draft, :pending, :paid, :shipped, :delivered, :canceled],
       default: :draft
 
+    field :lock_version, :integer, default: 1
     field :number, :string
     field :email, :string
 
@@ -84,6 +85,7 @@ defmodule Harbor.Orders.Order do
     |> validate_non_negative_money(:tax)
     |> validate_non_negative_money(:shipping_price)
     |> cast_assoc(:items)
+    |> optimistic_lock(:lock_version)
     |> validate_immutable_snapshots(order)
     |> put_new_order_number()
     |> apply_scope(scope)
@@ -118,6 +120,7 @@ defmodule Harbor.Orders.Order do
   def delivery_changeset(order, attrs) do
     order
     |> cast(attrs, [:delivery_method_id])
+    |> optimistic_lock(:lock_version)
     |> validate_required([:delivery_method_id])
     |> foreign_key_constraint(:delivery_method_id)
   end
