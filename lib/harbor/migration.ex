@@ -27,15 +27,23 @@ defmodule Harbor.Migration do
 
   def latest_version, do: @latest_version
 
+  @doc false
+  def quoted_prefix do
+    ~s("#{String.replace(Harbor.Schema.prefix(), "\"", "\"\"")}")
+  end
+
   def current_version do
     result =
-      repo().query!("""
-      SELECT pg_catalog.obj_description(c.oid, 'pg_class')
-      FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE c.relname = 'settings'
-        AND n.nspname = 'public'
-      """)
+      repo().query!(
+        """
+        SELECT pg_catalog.obj_description(c.oid, 'pg_class')
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relname = 'settings'
+          AND n.nspname = $1
+        """,
+        [Harbor.Schema.prefix()]
+      )
 
     case result.rows do
       [[comment]] when is_binary(comment) -> String.to_integer(comment)
@@ -46,15 +54,16 @@ defmodule Harbor.Migration do
   defp change(from, to, direction) do
     step = if direction == :up, do: 1, else: -1
     range = Range.new(from, to, step)
+    opts = %{prefix: Harbor.Schema.prefix(), quoted_prefix: quoted_prefix()}
 
     for version <- range do
       padded = String.pad_leading(Integer.to_string(version), 2, "0")
       mod = Module.safe_concat(Harbor.Migration, "V#{padded}")
-      apply(mod, direction, [])
+      apply(mod, direction, [opts])
     end
   end
 
   defp record_version(version) do
-    execute "COMMENT ON TABLE settings IS '#{version}'"
+    execute "COMMENT ON TABLE #{quoted_prefix()}.settings IS '#{version}'"
   end
 end

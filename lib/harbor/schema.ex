@@ -4,6 +4,15 @@ defmodule Harbor.Schema do
   """
   import Ecto.Changeset
 
+  @prefix Application.compile_env(:harbor, :schema_prefix, "harbor")
+
+  unless is_binary(@prefix) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,62}\z/, @prefix) do
+    raise ArgumentError,
+          ":harbor, :schema_prefix must be a string of 1–63 ASCII letters, digits or underscores, starting with a letter or underscore"
+  end
+
+  def prefix, do: @prefix
+
   defmacro __using__(opts) do
     primary_key =
       Keyword.get(
@@ -17,14 +26,14 @@ defmodule Harbor.Schema do
       import Ecto.Changeset
       import Ecto.Query, warn: false
       import Money.Sigil
-      import unquote(__MODULE__)
+      import unquote(__MODULE__), except: [prefix: 0]
 
       alias Harbor.Accounts.Scope
 
       Module.put_attribute(__MODULE__, :primary_key, unquote(Macro.escape(primary_key)))
       Module.put_attribute(__MODULE__, :foreign_key_type, :binary_id)
       Module.put_attribute(__MODULE__, :timestamps_opts, type: :utc_datetime_usec)
-      Module.put_attribute(__MODULE__, :schema_prefix, "public")
+      Module.put_attribute(__MODULE__, :schema_prefix, unquote(@prefix))
     end
   end
 

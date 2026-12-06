@@ -21,7 +21,9 @@ defmodule Harbor.Constraints.CatalogTest do
           })
           |> TestRepo.update!()
 
-          TestRepo.query!("SET CONSTRAINTS product_variant_shape_validation_check IMMEDIATE")
+          TestRepo.query!(
+            "SET CONSTRAINTS #{Harbor.Migration.quoted_prefix()}.product_variant_shape_validation_check IMMEDIATE"
+          )
         end)
       end
 
@@ -38,7 +40,9 @@ defmodule Harbor.Constraints.CatalogTest do
           |> Product.changeset(%{status: :active})
           |> TestRepo.update!()
 
-          TestRepo.query!("SET CONSTRAINTS product_variant_shape_validation_check IMMEDIATE")
+          TestRepo.query!(
+            "SET CONSTRAINTS #{Harbor.Migration.quoted_prefix()}.product_variant_shape_validation_check IMMEDIATE"
+          )
         end)
       end
 
@@ -59,7 +63,9 @@ defmodule Harbor.Constraints.CatalogTest do
           |> Product.changeset(%{status: :active})
           |> TestRepo.update!()
 
-          TestRepo.query!("SET CONSTRAINTS product_variant_shape_validation_check IMMEDIATE")
+          TestRepo.query!(
+            "SET CONSTRAINTS #{Harbor.Migration.quoted_prefix()}.product_variant_shape_validation_check IMMEDIATE"
+          )
         end)
       end
 
@@ -100,7 +106,9 @@ defmodule Harbor.Constraints.CatalogTest do
 
     error =
       assert_raise Postgrex.Error, fn ->
-        TestRepo.query!("SET CONSTRAINTS product_variant_shape_validation_check IMMEDIATE")
+        TestRepo.query!(
+          "SET CONSTRAINTS #{Harbor.Migration.quoted_prefix()}.product_variant_shape_validation_check IMMEDIATE"
+        )
       end
 
     assert error.postgres.constraint == "variants_unique_option_combination"

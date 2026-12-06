@@ -12,7 +12,9 @@ defmodule Harbor.Constraints.TaxonomiesTest do
 
     error =
       assert_raise Postgrex.Error, fn ->
-        TestRepo.query!("SET CONSTRAINTS taxons_taxonomy_id_parent_id_position_unique IMMEDIATE")
+        TestRepo.query!(
+          "SET CONSTRAINTS #{Harbor.Migration.quoted_prefix()}.taxons_taxonomy_id_parent_id_position_unique IMMEDIATE"
+        )
       end
 
     assert error.postgres.constraint == "taxons_taxonomy_id_parent_id_position_unique"
