@@ -9,6 +9,7 @@ defmodule Harbor.Checkout do
   alias Harbor.Carts
   alias Harbor.Carts.{Cart, CartItem}
   alias Harbor.Checkout.{Pricing, Session, Steps}
+  alias Harbor.Config
   alias Harbor.Currency
   alias Harbor.Customers.Customer
   alias Harbor.{Notifier, Orders, Repo, Tax}
@@ -321,26 +322,26 @@ defmodule Harbor.Checkout do
       {:ok, session.order}
     else
       with :ok <- validate_purchasability(session.order, scope) do
-        do_submit_checkout(session)
+        do_submit_checkout(scope, session)
       end
     end
   end
 
-  defp do_submit_checkout(%Session{} = session) do
+  defp do_submit_checkout(scope, %Session{} = session) do
     changeset =
       Order.submit_changeset(session.order, %{}, Scope.for_system(),
         address_enabled: Settings.address_enabled?()
       )
 
     with {:ok, _order} <- Changeset.apply_action(changeset, :update),
-         {:ok, session} <- update_tax_calculation_if_enabled(session) do
+         {:ok, session} <- update_tax_calculation_if_enabled(scope, session) do
       do_complete_and_submit(session)
     end
   end
 
-  defp update_tax_calculation_if_enabled(%Session{} = session) do
+  defp update_tax_calculation_if_enabled(scope, %Session{} = session) do
     if Settings.tax_enabled?() do
-      update_tax_calculation(session)
+      update_tax_calculation(scope, session)
     else
       {:ok, session}
     end
@@ -390,14 +391,24 @@ defmodule Harbor.Checkout do
   end
 
   @doc """
-  Returns the order with the tax calculation preloaded. If the order contents
-  have changed, it downloads the tax calculation from the provider, then
-  persists it. If the order items and values are unchanged since the last
-  calculation, it preloads the last saved calculation.
+  Returns `{:ok, session}` with `session.current_tax_calculation` set.
+
+  Uses the tax address returned by the configured checkout callback for the given
+  scope. An unchanged request reuses the saved calculation. If the callback
+  returns `nil`, the result is `{:error, :missing_tax_address}`.
   """
-  def update_tax_calculation(%Session{} = session) do
+  def update_tax_calculation(%Scope{} = scope, %Session{} = session) do
     session = reload_session(session)
-    request = tax_request_from_session(session)
+    ensure_authorized!(scope, session.order.cart)
+
+    case Config.checkout_callbacks().tax_address(scope, session) do
+      nil -> {:error, :missing_tax_address}
+      address -> calculate_tax_for_address(session, address)
+    end
+  end
+
+  defp calculate_tax_for_address(session, address) do
+    request = tax_request_from_session(session, address)
     hash = tax_request_hash(session, request)
 
     case Repo.get_by(Calculation, order_id: session.order_id, hash: hash) do
@@ -466,7 +477,7 @@ defmodule Harbor.Checkout do
     end
   end
 
-  defp tax_request_from_session(%Session{order: %Order{} = order}) do
+  defp tax_request_from_session(%Session{order: %Order{} = order}, address) do
     line_items =
       order.items
       |> Enum.map(&line_item_from_pricing/1)
@@ -475,15 +486,15 @@ defmodule Harbor.Checkout do
     %Request{
       currency: Currency.code(),
       shipping_price: Currency.to_minor_units!(shipping_price_for_order(order)),
-      customer_details: build_customer_details(order.shipping_address),
+      customer_details: build_customer_details(address),
       line_items: line_items
     }
   end
 
   defp build_customer_details(address) do
     address_params = %{
-      region: address.region,
-      postal_code: address.postal_code,
+      region: Map.get(address, :region),
+      postal_code: Map.get(address, :postal_code),
       country: address.country
     }
 

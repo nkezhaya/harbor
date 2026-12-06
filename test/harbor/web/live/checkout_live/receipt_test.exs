@@ -214,6 +214,8 @@ defmodule Harbor.Web.CheckoutLive.ReceiptTest do
     )
     |> Repo.update!()
 
+    stub_with(Harbor.CheckoutCallbacksMock, Harbor.Checkout.DefaultCallbacks)
+
     expect(Harbor.Tax.TaxProviderMock, :calculate_taxes, fn _req, _key ->
       {:ok, %{id: "taxid", amount: 1000, line_items: []}}
     end)

@@ -15,8 +15,8 @@ defmodule Harbor.Tax.Request do
         }
 
   @type address() :: %{
-          region: String.t(),
-          postal_code: String.t(),
+          region: String.t() | nil,
+          postal_code: String.t() | nil,
           country: String.t()
         }
 

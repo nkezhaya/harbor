@@ -542,6 +542,35 @@ defmodule Harbor.CheckoutTest do
     end
   end
 
+  describe "update_tax_calculation/2" do
+    test "reuses the calculation for equivalent addresses and recalculates when the country changes",
+         %{scope: scope, cart: cart} do
+      {:ok, session} = Checkout.create_session(scope, cart)
+
+      for address <- [
+            %{country: "US"},
+            %{country: "US", region: nil, postal_code: nil},
+            %{country: "CA"}
+          ] do
+        expect(Harbor.CheckoutCallbacksMock, :tax_address, fn ^scope, _session -> address end)
+      end
+
+      for {country, amount} <- [{"US", 100}, {"CA", 200}] do
+        expect(Harbor.Tax.TaxProviderMock, :calculate_taxes, fn request, _key ->
+          assert request.customer_details.address.country == country
+          {:ok, %{id: "tax-#{country}", amount: amount, line_items: []}}
+        end)
+      end
+
+      assert {:ok, original} = Checkout.update_tax_calculation(scope, session)
+      assert {:ok, cached} = Checkout.update_tax_calculation(scope, session)
+      assert cached.current_tax_calculation.id == original.current_tax_calculation.id
+
+      assert {:ok, recalculated} = Checkout.update_tax_calculation(scope, session)
+      assert recalculated.current_tax_calculation.amount == 200
+    end
+  end
+
   describe "submit_checkout/2" do
     test "requires a shipping address for physical products when address collection is enabled" do
       Settings.update(Scope.for_system(), %{
@@ -634,6 +663,24 @@ defmodule Harbor.CheckoutTest do
       refute order.shipping_address_id
     end
 
+    test "a missing tax address prevents an otherwise valid submission" do
+      Settings.update(Scope.for_system(), %{tax_enabled: true, address_enabled: false})
+      scope = user_scope_fixture()
+      cart = cart_fixture(scope)
+      cart_item_fixture(cart, %{variant_id: variant_fixture().id})
+      {:ok, session} = Checkout.create_session(scope, cart)
+
+      expect(
+        Harbor.CheckoutCallbacksMock,
+        :tax_address,
+        &Harbor.Checkout.DefaultCallbacks.tax_address/2
+      )
+
+      assert {:error, :missing_tax_address} = Checkout.submit_checkout(scope, session)
+      assert Repo.get!(Session, session.id).status == :active
+      assert Repo.get!(Cart, cart.id).status == :active
+    end
+
     test "updates the order snapshots and completes the session" do
       # Build catalog and cart
       variant = variant_fixture()
@@ -686,15 +733,31 @@ defmodule Harbor.CheckoutTest do
       )
       |> Repo.update!()
 
-      # Exercise
+      expect(Harbor.CheckoutCallbacksMock, :tax_address, fn ^scope, prepared ->
+        refute Harbor.TestRepo.in_transaction?()
+        assert prepared.order.id == order.id
+        assert prepared.order.shipping_address.id == shipping.id
+        assert [item] = prepared.order.items
+        assert item.variant.id == variant.id
+        %{country: "CA"}
+      end)
+
       expect(Harbor.Tax.TaxProviderMock, :calculate_taxes, fn request, _key ->
         assert request.currency == Currency.code()
+
+        assert request.customer_details == %{
+                 address: %{country: "CA", region: nil, postal_code: nil},
+                 address_source: "shipping"
+               }
+
         {:ok, %{id: "taxid", amount: 1000, line_items: []}}
       end)
 
       assert {:ok, %Order{} = order} = Checkout.submit_checkout(scope, session)
 
       # Subtotal is variant.price * quantity, tax from provider, total computed in app
+      assert order.shipping_address_id == shipping.id
+      assert order.address_country == "US"
       assert order.email == user.email
       assert order.delivery_method_name == delivery_method.name
       assert Money.equal?(order.subtotal, Money.mult!(variant.price, 2))
@@ -802,7 +865,16 @@ defmodule Harbor.CheckoutTest do
       )
       |> Repo.update!()
 
-      expect(Harbor.Tax.TaxProviderMock, :calculate_taxes, fn _req, _key ->
+      expect(
+        Harbor.CheckoutCallbacksMock,
+        :tax_address,
+        &Harbor.Checkout.DefaultCallbacks.tax_address/2
+      )
+
+      expect(Harbor.Tax.TaxProviderMock, :calculate_taxes, fn request, _key ->
+        assert request.customer_details.address ==
+                 Map.take(address, [:country, :region, :postal_code])
+
         {:ok, %{id: "taxid", amount: 1000, line_items: []}}
       end)
 

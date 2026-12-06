@@ -172,6 +172,5 @@ The callback receives the actual caller scope and preloaded session outside writ
 transactions. `super/2` preserves shipping-address precedence; an override may
 instead choose a different address based on scope/session. Return an atom-keyed
 map with `country` and optional `region`/`postal_code`, or `nil` if no address is
-available. `nil` prevents tax preparation. This
-policy does not change the customer's shipping address. Normal checkout actions
-prepare pricing; customers review finalized tax before submitting an order.
+available. Returning `nil` prevents tax preparation and blocks submission when
+tax is enabled. The callback does not change the customer's shipping address.
