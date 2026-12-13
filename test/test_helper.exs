@@ -9,19 +9,20 @@ Application.put_env(:harbor, :payment_provider, Harbor.Billing.PaymentProviderMo
 Mox.defmock(Harbor.NotifierMock, for: Harbor.Notifier)
 Application.put_env(:harbor, :notifier, Harbor.NotifierMock)
 
-Supervisor.start_link(
-  [
-    {Phoenix.PubSub, name: Harbor.Web.TestPubSub},
-    Harbor.Web.Telemetry,
-    Harbor.TestRepo,
-    Harbor.TestOban
-  ],
-  strategy: :one_for_one
-)
+{:ok, supervisor} =
+  Supervisor.start_link(
+    [
+      {Phoenix.PubSub, name: Harbor.Web.TestPubSub},
+      Harbor.Web.Telemetry,
+      Harbor.TestRepo
+    ],
+    strategy: :one_for_one
+  )
 
 Ecto.Adapters.Postgres.storage_up(Harbor.TestRepo.config())
 Ecto.Migrator.up(Harbor.TestRepo, 1, Harbor.Migration)
 Ecto.Migrator.up(Harbor.TestRepo, 2, Oban.Migration)
+{:ok, _} = Supervisor.start_child(supervisor, Harbor.TestOban)
 Harbor.Seeds.run()
 
 {:ok, _} = Harbor.Web.TestEndpoint.start_link()
