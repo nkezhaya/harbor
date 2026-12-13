@@ -52,31 +52,43 @@ defmodule Harbor.Orders.Order do
     timestamps()
   end
 
+  @address_fields [
+    :address_name,
+    :address_line1,
+    :address_line2,
+    :address_city,
+    :address_region,
+    :address_postal_code,
+    :address_country,
+    :address_phone
+  ]
+
+  @order_fields [
+    :customer_id,
+    :cart_id,
+    :status,
+    :number,
+    :email,
+    :delivery_method_id,
+    :delivery_method_name,
+    :subtotal,
+    :tax,
+    :shipping_price,
+    :notes
+  ]
+
   @doc false
+  def changeset(%__MODULE__{status: :draft} = order, attrs, scope) do
+    changeset(order, attrs, scope, [:shipping_address_id | @order_fields])
+  end
+
   def changeset(order, attrs, scope) do
+    changeset(order, attrs, scope, @order_fields ++ [:shipping_address_id | @address_fields])
+  end
+
+  defp changeset(order, attrs, scope, fields) do
     order
-    |> cast(attrs, [
-      :customer_id,
-      :cart_id,
-      :status,
-      :number,
-      :email,
-      :shipping_address_id,
-      :delivery_method_id,
-      :address_name,
-      :address_line1,
-      :address_line2,
-      :address_city,
-      :address_region,
-      :address_postal_code,
-      :address_country,
-      :address_phone,
-      :delivery_method_name,
-      :subtotal,
-      :tax,
-      :shipping_price,
-      :notes
-    ])
+    |> cast(attrs, fields)
     |> validate_required([:status, :subtotal, :tax, :shipping_price])
     |> Currency.validate(:subtotal)
     |> Currency.validate(:tax)
@@ -108,12 +120,10 @@ defmodule Harbor.Orders.Order do
   @doc false
   def submit_changeset(order, attrs, scope, opts \\ []) do
     order
-    |> changeset(attrs, scope)
+    |> changeset(attrs, scope, @order_fields)
     |> denormalize_email()
-    |> require_shipping_address()
-    |> require_enabled_shipping_address(opts)
+    |> require_shipping_address(opts)
     |> denormalize_delivery_method()
-    |> denormalize_shipping_address()
   end
 
   @doc false
@@ -139,44 +149,51 @@ defmodule Harbor.Orders.Order do
     end
   end
 
-  defp require_shipping_address(changeset) do
-    case get_assoc(changeset, :delivery_method, :struct) do
-      %DeliveryMethod{fulfillment_type: :ship} ->
-        validate_required(changeset, [:shipping_address_id])
-
-      _ ->
-        changeset
-    end
-  end
-
-  defp require_enabled_shipping_address(changeset, opts) do
+  defp require_shipping_address(changeset, opts) do
+    delivery_method = get_assoc(changeset, :delivery_method, :struct)
     items = get_assoc(changeset, :items, :struct)
-    has_physical? = Enum.any?(items, & &1.variant.product.physical_product)
 
-    if Keyword.get(opts, :address_enabled, true) and has_physical? do
-      validate_required(changeset, [:shipping_address_id])
+    if shipping_address_required?(delivery_method, items, opts) and
+         not shipping_address_complete?(changeset.data) do
+      add_error(changeset, :shipping_address_id, "can't be blank", validation: :required)
     else
       changeset
     end
   end
 
-  defp denormalize_shipping_address(changeset) do
-    case get_assoc(changeset, :shipping_address, :struct) do
-      %Address{} = address ->
-        change(changeset, %{
-          address_name: address_full_name(address),
-          address_line1: address.line1,
-          address_line2: address.line2,
-          address_city: address.city,
-          address_region: address.region,
-          address_postal_code: address.postal_code,
-          address_country: address.country,
-          address_phone: address.phone
-        })
+  defp shipping_address_required?(%DeliveryMethod{fulfillment_type: :ship}, _items, _opts),
+    do: true
 
-      _ ->
-        changeset
-    end
+  defp shipping_address_required?(_delivery_method, items, opts) do
+    Keyword.get(opts, :address_enabled, true) and
+      Enum.any?(items, & &1.variant.product.physical_product)
+  end
+
+  @doc false
+  def shipping_address_complete?(%__MODULE__{} = order) do
+    not is_nil(order.address_country)
+  end
+
+  @doc false
+  def shipping_changeset(%__MODULE__{status: :draft} = order, %Address{} = address, scope) do
+    order
+    |> change(%{
+      shipping_address_id: address.id,
+      address_name: address_full_name(address),
+      address_line1: address.line1,
+      address_line2: address.line2,
+      address_city: address.city,
+      address_region: address.region,
+      address_postal_code: address.postal_code,
+      address_country: address.country,
+      address_phone: address.phone
+    })
+    |> optimistic_lock(:lock_version)
+    |> apply_scope(scope)
+  end
+
+  def shipping_changeset(%__MODULE__{} = order, %Address{}, _scope) do
+    add_base_error(order, "Shipping cannot be changed after submission.")
   end
 
   defp address_full_name(%Address{first_name: first_name, last_name: last_name}) do
@@ -198,22 +215,8 @@ defmodule Harbor.Orders.Order do
     end
   end
 
-  @immutable_fields [
-    :number,
-    :address_name,
-    :address_line1,
-    :address_line2,
-    :address_city,
-    :address_region,
-    :address_postal_code,
-    :address_country,
-    :address_phone,
-    :delivery_method_name,
-    :subtotal,
-    :tax,
-    :shipping_price,
-    :items
-  ]
+  @immutable_fields [:number, :delivery_method_name, :subtotal, :tax, :shipping_price, :items] ++
+                      [:shipping_address_id | @address_fields]
 
   defp validate_immutable_snapshots(changeset, %__MODULE__{status: :draft}) do
     changeset

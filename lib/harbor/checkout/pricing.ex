@@ -15,7 +15,6 @@ defmodule Harbor.Checkout.Pricing do
   """
 
   alias Harbor.Currency
-  alias Harbor.Customers.Address
   alias Harbor.Orders.{Order, OrderItem}
   alias Harbor.Settings
   alias Harbor.Shipping.DeliveryMethod
@@ -106,17 +105,13 @@ defmodule Harbor.Checkout.Pricing do
 
   defp put_meta(%__MODULE__{} = pricing, %Order{} = order) do
     shipping_address =
-      case order.shipping_address do
-        %Address{} = address ->
-          %{
-            city: address.city,
-            region: address.region,
-            postal_code: address.postal_code,
-            country: address.country
-          }
-
-        _ ->
-          nil
+      if Order.shipping_address_complete?(order) do
+        %{
+          city: order.address_city,
+          region: order.address_region,
+          postal_code: order.address_postal_code,
+          country: order.address_country
+        }
       end
 
     meta = %{shipping_address: shipping_address}

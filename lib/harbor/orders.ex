@@ -6,6 +6,7 @@ defmodule Harbor.Orders do
   import Harbor.Authorization
 
   alias Harbor.Accounts.Scope
+  alias Harbor.Customers.Address
   alias Harbor.Orders.{Order, OrderQuery}
   alias Harbor.Repo
 
@@ -38,6 +39,15 @@ defmodule Harbor.Orders do
     order
     |> Order.changeset(attrs, scope)
     |> Repo.update()
+  end
+
+  def set_shipping_address(%Scope{} = scope, %Order{} = order, %Address{} = address) do
+    ensure_authorized!(scope, order)
+    ensure_authorized!(scope, address)
+
+    order
+    |> Order.shipping_changeset(address, scope)
+    |> Repo.update(force: true)
   end
 
   def delete_order(%Scope{} = scope, %Order{} = order) do

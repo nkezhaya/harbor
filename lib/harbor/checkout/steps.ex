@@ -39,19 +39,21 @@ defmodule Harbor.Checkout.Steps do
   @spec complete_shipping_step(Scope.t(), Session.t(), map()) ::
           {:ok, Session.t()} | {:error, Ecto.Changeset.t()}
   def complete_shipping_step(%Scope{} = scope, %Session{} = session, params) do
-    session = Repo.preload(session, order: [:cart, :shipping_address])
-    ensure_authorized!(scope, session.order.cart)
+    session = Repo.preload(session, order: [:cart])
+    order = session.order
+    ensure_authorized!(scope, order.cart)
 
     Repo.transact(fn ->
-      with {:ok, address} <- upsert_shipping_address(scope, session.order, params),
-           {:ok, _order} <-
-             Orders.update_order(scope, session.order, %{shipping_address_id: address.id}) do
+      with {:ok, address} <- upsert_shipping_address(scope, order, params),
+           {:ok, _order} <- Orders.set_shipping_address(scope, order, address) do
         {:ok, Checkout.reload_session(session)}
       end
     end)
   end
 
   defp upsert_shipping_address(%Scope{} = scope, %Order{} = order, params) do
+    order = Repo.preload(order, :shipping_address, force: true)
+
     case order.shipping_address do
       %Address{} = address -> Customers.update_address(scope, address, params)
       _ -> Customers.create_address(scope, params)
@@ -159,10 +161,7 @@ defmodule Harbor.Checkout.Steps do
   end
 
   defp did_complete?(%Session{} = session, :shipping) do
-    case session.order.shipping_address do
-      %Address{} -> true
-      _ -> false
-    end
+    Order.shipping_address_complete?(session.order)
   end
 
   defp did_complete?(%Session{} = session, :delivery) do

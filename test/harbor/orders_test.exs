@@ -146,12 +146,13 @@ defmodule Harbor.OrdersTest do
     test "rejects changes to submitted order snapshots", %{scope: scope} do
       order =
         order_fixture(scope, %{
-          address_line1: "1 Original Street",
           delivery_method_name: "Original delivery",
           subtotal: Money.new(:USD, 10),
           tax: Money.new(:USD, 2),
           shipping_price: Money.new(:USD, 3)
         })
+        |> change(address_line1: "1 Original Street")
+        |> Repo.update!()
 
       assert {:error, changeset} =
                Orders.update_order(scope, order, %{
@@ -175,6 +176,34 @@ defmodule Harbor.OrdersTest do
       assert Money.equal?(stored_order.subtotal, Money.new(:USD, 10))
       assert Money.equal?(stored_order.tax, Money.new(:USD, 2))
       assert Money.equal?(stored_order.shipping_price, Money.new(:USD, 3))
+    end
+  end
+
+  describe "set_shipping_address/3" do
+    test "rejects another customer's order even with the caller's own address" do
+      scope = guest_scope_fixture()
+      other = guest_scope_fixture(customer: %{email: unique_user_email()})
+      order = order_fixture(other, %{status: :draft})
+      address = address_fixture(scope)
+
+      assert_raise Harbor.UnauthorizedError, fn ->
+        Orders.set_shipping_address(scope, order, address)
+      end
+
+      refute Orders.get_order!(other, order.id).shipping_address_id
+    end
+
+    test "rejects another customer's address even on the caller's own order" do
+      scope = guest_scope_fixture()
+      other = guest_scope_fixture(customer: %{email: unique_user_email()})
+      order = order_fixture(scope, %{status: :draft})
+      address = address_fixture(other)
+
+      assert_raise Harbor.UnauthorizedError, fn ->
+        Orders.set_shipping_address(scope, order, address)
+      end
+
+      refute Orders.get_order!(scope, order.id).shipping_address_id
     end
   end
 

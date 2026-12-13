@@ -54,9 +54,9 @@ defmodule Harbor.Web.CheckoutLive.Form do
               status={step_status(@steps, @session.current_step, :shipping)}
             >
               <:summary>
-                <.address_summary
-                  :if={@session.order.shipping_address}
-                  address={@session.order.shipping_address}
+                <.order_address_summary
+                  :if={Order.shipping_address_complete?(@session.order)}
+                  order={@session.order}
                 />
               </:summary>
               <:body>

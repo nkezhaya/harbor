@@ -5,7 +5,7 @@ defmodule Harbor.Web.CheckoutLive.FormTest do
   import Phoenix.LiveViewTest
 
   alias Harbor.Accounts.Scope
-  alias Harbor.{Checkout, Orders, Settings}
+  alias Harbor.{Checkout, Customers, Settings}
   alias Harbor.Orders.Order
 
   describe "guest checkout" do
@@ -82,6 +82,25 @@ defmodule Harbor.Web.CheckoutLive.FormTest do
 
   describe "user checkout" do
     setup :register_and_log_in_user
+
+    test "keeps the completed shipping summary after address book edits and deletion", %{
+      conn: conn,
+      user: user
+    } do
+      {scope, session, _variant} = checkout_session_at_delivery_step(user)
+
+      {:ok, address} =
+        Customers.update_address(scope, session.order.shipping_address, %{line1: "99 New St"})
+
+      {:ok, view, _html} = live(conn, "/checkout/#{session.id}")
+      assert has_element?(view, "#checkout-step-shipping", "1 Main St")
+      refute has_element?(view, "#checkout-step-shipping", "99 New St")
+
+      {:ok, _address} = Customers.delete_address(scope, address)
+      {:ok, view, _html} = live(conn, "/checkout/#{session.id}")
+      assert has_element?(view, "#delivery-form")
+      assert has_element?(view, "#checkout-step-shipping", "1 Main St")
+    end
 
     test "selecting a delivery method persists it, updates pricing, and advances the step", %{
       conn: conn,
@@ -174,8 +193,8 @@ defmodule Harbor.Web.CheckoutLive.FormTest do
     cart_item_fixture(cart, %{variant_id: variant.id, quantity: 1})
     {:ok, session} = Checkout.create_session(scope, cart)
 
-    address =
-      address_fixture(scope, %{
+    {:ok, session} =
+      Checkout.complete_shipping_step(scope, session, %{
         first_name: "Jane",
         last_name: "Doe",
         line1: "1 Main St",
@@ -186,8 +205,6 @@ defmodule Harbor.Web.CheckoutLive.FormTest do
         phone: "555-0100"
       })
 
-    {:ok, _order} = Orders.update_order(scope, session.order, %{shipping_address_id: address.id})
-    {:ok, session} = Checkout.get_session(scope, session.id)
     {:ok, session} = Checkout.update_session(scope, session, %{current_step: :delivery})
 
     {scope, session, variant}

@@ -160,8 +160,9 @@ children = [
 
 ### Checkout tax address policy
 
-By default, tax preparation uses the checkout order's shipping address. For
-orders without one, configure a host callback module:
+By default, tax preparation uses the shipping address saved on the order when
+the customer completes the shipping step. Later address book edits or deletions
+do not change this snapshot. For orders without one, configure a host callback module:
 
 ```elixir
 defmodule MyApp.CheckoutCallbacks do

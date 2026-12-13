@@ -193,8 +193,20 @@ defmodule Harbor.Web.CheckoutLive.ReceiptTest do
     cart_item_fixture(cart, %{variant_id: variant.id, quantity: 2})
     delivery_method = delivery_method_fixture(%{price: Money.new(:USD, 15)})
 
-    address =
-      address_fixture(scope, %{
+    {:ok, session} = Checkout.create_session(scope, cart)
+
+    session =
+      if cart.customer_id do
+        session
+      else
+        {:ok, session, _scope} =
+          Checkout.complete_contact_step(scope, session, %{email: scope.customer.email})
+
+        session
+      end
+
+    {:ok, session} =
+      Checkout.complete_shipping_step(scope, session, %{
         first_name: "Bilbo",
         last_name: "Baggins",
         line1: "1 Bagshot Row",
@@ -205,14 +217,8 @@ defmodule Harbor.Web.CheckoutLive.ReceiptTest do
         phone: "+1-555-0001"
       })
 
-    {:ok, session} = Checkout.create_session(scope, cart)
-
-    session.order
-    |> Order.changeset(
-      %{shipping_address_id: address.id, delivery_method_id: delivery_method.id},
-      scope
-    )
-    |> Repo.update!()
+    {:ok, session} =
+      Checkout.complete_delivery_step(scope, session, %{delivery_method_id: delivery_method.id})
 
     stub_with(Harbor.CheckoutCallbacksMock, Harbor.Checkout.DefaultCallbacks)
 

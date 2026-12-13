@@ -12,7 +12,7 @@ defmodule Harbor.CheckoutTest do
   }
 
   alias Harbor.Accounts.Scope
-  alias Harbor.{Billing, Carts, Checkout, Currency, Settings}
+  alias Harbor.{Billing, Carts, Checkout, Currency, Customers, Orders, Settings}
   alias Harbor.Carts.Cart
   alias Harbor.Checkout.Session
   alias Harbor.Orders.Order
@@ -172,17 +172,7 @@ defmodule Harbor.CheckoutTest do
       cart = cart_fixture(scope)
       {:ok, session} = Checkout.create_session(scope, cart)
 
-      params = %{
-        "first_name" => "Jane",
-        "last_name" => "Doe",
-        "line1" => "1 Main St",
-        "line2" => "Unit 2",
-        "city" => "Portland",
-        "region" => "OR",
-        "postal_code" => "97205",
-        "country" => "US",
-        "phone" => "555-0100"
-      }
+      params = Map.put(shipping_params(), "address_country", "CA")
 
       assert {:ok, session} = Checkout.complete_shipping_step(scope, session, params)
 
@@ -191,34 +181,38 @@ defmodule Harbor.CheckoutTest do
       assert session.order.shipping_address.first_name == "Jane"
       assert session.order.shipping_address.last_name == "Doe"
       assert session.order.shipping_address.customer_id == scope.customer.id
+      assert session.order.address_name == "Jane Doe"
+      assert session.order.address_line1 == "1 Main St"
+      assert session.order.address_line2 == "Unit 2"
+      assert session.order.address_city == "Portland"
+      assert session.order.address_region == "OR"
+      assert session.order.address_postal_code == "97205"
+      assert session.order.address_country == "US"
+      assert session.order.address_phone == "555-0100"
     end
 
-    test "updates the existing shipping address when present" do
+    test "refreshes the snapshot only after a successful resubmission of the same address" do
       scope = guest_scope_fixture()
       cart = cart_fixture(scope)
       {:ok, session} = Checkout.create_session(scope, cart)
 
-      address =
-        address_fixture(scope, %{
-          first_name: "Old",
-          last_name: "Name",
-          line1: "Old Street",
-          city: "Old City",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "555-0000"
-        })
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
+      address = session.order.shipping_address
 
-      {:ok, _order} =
-        Harbor.Orders.update_order(scope, session.order, %{shipping_address_id: address.id})
+      assert {:error, changeset} =
+               Checkout.complete_shipping_step(scope, session, %{
+                 "phone" => "",
+                 "line1" => "Invalid"
+               })
 
-      {:ok, session} = Checkout.get_session(scope, session.id)
+      assert errors_on(changeset).phone == ["can't be blank"]
+      assert Repo.get!(Order, session.order.id).address_line1 == "1 Main St"
 
       params = %{
         "first_name" => "New",
         "last_name" => "Name",
         "line1" => "New Street",
+        "line2" => "",
         "city" => "New City",
         "region" => "OR",
         "postal_code" => "97205",
@@ -231,7 +225,80 @@ defmodule Harbor.CheckoutTest do
       assert session.order.shipping_address_id == address.id
       assert session.order.shipping_address.first_name == "New"
       assert session.order.shipping_address.last_name == "Name"
-      assert length(Harbor.Customers.list_addresses(scope)) == 1
+      assert session.order.address_name == "New Name"
+      assert session.order.address_line1 == "New Street"
+      refute session.order.address_line2
+      assert session.order.address_city == "New City"
+      assert session.order.address_phone == "555-1111"
+      assert [_] = Customers.list_addresses(scope)
+    end
+
+    test "rejects an identical stale resubmission and rolls back the address update" do
+      scope = guest_scope_fixture()
+      {:ok, session} = Checkout.create_session(scope, cart_fixture(scope))
+      {:ok, stale} = Checkout.complete_shipping_step(scope, session, shipping_params())
+      {:ok, current} = Checkout.complete_shipping_step(scope, stale, %{"line1" => "New Street"})
+
+      assert_raise Ecto.StaleEntryError, fn ->
+        Checkout.complete_shipping_step(scope, stale, shipping_params())
+      end
+
+      order = Checkout.reload_session(current).order
+      assert order.address_line1 == "New Street"
+      assert order.shipping_address.line1 == "New Street"
+    end
+
+    test "uses the latest address book fields on partial resubmission" do
+      scope = guest_scope_fixture()
+      {:ok, session} = Checkout.create_session(scope, cart_fixture(scope))
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
+
+      {:ok, address} =
+        Customers.update_address(scope, session.order.shipping_address, %{line2: nil})
+
+      assert {:ok, updated} =
+               Checkout.complete_shipping_step(scope, session, %{"phone" => "555-1111"})
+
+      assert updated.order.shipping_address_id == address.id
+      assert updated.order.address_phone == "555-1111"
+      refute updated.order.address_line2
+      refute updated.order.shipping_address.line2
+    end
+
+    test "replaces an address deleted since the session was loaded" do
+      scope = guest_scope_fixture()
+      {:ok, session} = Checkout.create_session(scope, cart_fixture(scope))
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
+      {:ok, address} = Customers.delete_address(scope, session.order.shipping_address)
+      params = Map.put(shipping_params(), "line1", "New Street")
+
+      assert {:ok, updated} = Checkout.complete_shipping_step(scope, session, params)
+      refute updated.order.shipping_address_id == address.id
+      assert updated.order.shipping_address.line1 == "New Street"
+      assert updated.order.address_line1 == "New Street"
+    end
+
+    test "rejects shipping changes after submission when the address book entry was deleted" do
+      Settings.update(Scope.for_system(), %{
+        delivery_enabled: false,
+        payments_enabled: false,
+        tax_enabled: false
+      })
+
+      scope = user_scope_fixture()
+      cart = cart_fixture(scope)
+      cart_item_fixture(cart, %{variant_id: variant_fixture().id})
+      {:ok, session} = Checkout.create_session(scope, cart)
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
+      {:ok, order} = Checkout.submit_checkout(scope, session)
+      {:ok, _address} = Customers.delete_address(scope, session.order.shipping_address)
+      session = Checkout.reload_session(session)
+
+      assert {:error, %Ecto.Changeset{}} =
+               Checkout.complete_shipping_step(scope, session, shipping_params())
+
+      assert Customers.list_addresses(scope) == []
+      refute Repo.reload!(order).shipping_address_id
     end
 
     test "returns a changeset when validation fails" do
@@ -246,8 +313,8 @@ defmodule Harbor.CheckoutTest do
                })
 
       order = Repo.get!(Order, session.order.id)
-      assert is_nil(order.shipping_address_id)
-      assert Harbor.Customers.list_addresses(scope) == []
+      refute order.shipping_address_id
+      assert Customers.list_addresses(scope) == []
     end
   end
 
@@ -262,22 +329,7 @@ defmodule Harbor.CheckoutTest do
       cart_item_fixture(cart, %{variant_id: variant.id})
       {:ok, session} = Checkout.create_session(scope, cart)
 
-      address =
-        address_fixture(scope, %{
-          first_name: "Jane",
-          last_name: "Doe",
-          line1: "1 Main St",
-          city: "Portland",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "555-0100"
-        })
-
-      {:ok, _order} =
-        Harbor.Orders.update_order(scope, session.order, %{shipping_address_id: address.id})
-
-      {:ok, session} = Checkout.get_session(scope, session.id)
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
       delivery_method = delivery_method_fixture(%{price: Money.new(:USD, 15)})
 
       assert {:ok, session} =
@@ -304,22 +356,7 @@ defmodule Harbor.CheckoutTest do
       cart_item_fixture(cart, %{variant_id: variant.id})
       {:ok, session} = Checkout.create_session(scope, cart)
 
-      address =
-        address_fixture(scope, %{
-          first_name: "Jane",
-          last_name: "Doe",
-          line1: "1 Main St",
-          city: "Portland",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "555-0100"
-        })
-
-      {:ok, _order} =
-        Harbor.Orders.update_order(scope, session.order, %{shipping_address_id: address.id})
-
-      {:ok, session} = Checkout.get_session(scope, session.id)
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
       delivery_method_fixture()
 
       assert {:error, changeset} = Checkout.complete_delivery_step(scope, session, %{})
@@ -359,22 +396,7 @@ defmodule Harbor.CheckoutTest do
       cart_item_fixture(cart, %{variant_id: variant.id})
       {:ok, session} = Checkout.create_session(scope, cart)
 
-      address =
-        address_fixture(scope, %{
-          first_name: "Jane",
-          last_name: "Doe",
-          line1: "1 Main St",
-          city: "Portland",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "555-0100"
-        })
-
-      {:ok, _order} =
-        Harbor.Orders.update_order(scope, session.order, %{shipping_address_id: address.id})
-
-      {:ok, session} = Checkout.get_session(scope, session.id)
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
       delivery_method = delivery_method_fixture()
 
       assert {:error, changeset} =
@@ -386,7 +408,7 @@ defmodule Harbor.CheckoutTest do
       refute Repo.get!(Order, session.order.id).delivery_method_id
     end
 
-    test "rejects delivery selection until earlier steps are complete" do
+    test "rejects a linked address without a shipping snapshot" do
       user = user_fixture()
       scope = Scope.for_user(user)
       customer_fixture(scope, %{email: user.email})
@@ -396,6 +418,17 @@ defmodule Harbor.CheckoutTest do
       cart_item_fixture(cart, %{variant_id: variant.id})
       {:ok, session} = Checkout.create_session(scope, cart)
       delivery_method = delivery_method_fixture()
+
+      address = address_fixture(scope)
+
+      {:ok, _order} =
+        Orders.update_order(scope, session.order, %{shipping_address_id: address.id})
+
+      session = Checkout.reload_session(session)
+      refute Checkout.build_pricing(session.order).meta.shipping_address
+      refute Harbor.Checkout.DefaultCallbacks.tax_address(scope, session)
+      assert {:error, changeset} = Checkout.submit_checkout(scope, session)
+      assert errors_on(changeset).shipping_address_id == ["can't be blank"]
 
       assert {:error, changeset} =
                Checkout.complete_delivery_step(scope, session, %{
@@ -419,22 +452,7 @@ defmodule Harbor.CheckoutTest do
       cart_item_fixture(cart, %{variant_id: variant.id})
       {:ok, session} = Checkout.create_session(scope, cart)
 
-      address =
-        address_fixture(scope, %{
-          first_name: "Jane",
-          last_name: "Doe",
-          line1: "1 Main St",
-          city: "Portland",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "555-0100"
-        })
-
-      {:ok, _order} =
-        Harbor.Orders.update_order(scope, session.order, %{shipping_address_id: address.id})
-
-      {:ok, session} = Checkout.get_session(scope, session.id)
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
       delivery_method = delivery_method_fixture()
       assert {:ok, _delivery_method} = Harbor.Shipping.delete_delivery_method(delivery_method)
 
@@ -510,27 +528,12 @@ defmodule Harbor.CheckoutTest do
       cart_item_fixture(cart, %{variant_id: variant.id})
       {:ok, session} = Checkout.create_session(scope, cart)
 
-      address =
-        address_fixture(scope, %{
-          first_name: "Jane",
-          last_name: "Doe",
-          line1: "1 Main St",
-          city: "Portland",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "555-0100"
-        })
-
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
       delivery_method = delivery_method_fixture(%{price: Money.new(:USD, 15)})
 
-      {:ok, _order} =
-        Harbor.Orders.update_order(scope, session.order, %{
-          shipping_address_id: address.id,
-          delivery_method_id: delivery_method.id
-        })
+      {:ok, session} =
+        Checkout.complete_delivery_step(scope, session, %{delivery_method_id: delivery_method.id})
 
-      {:ok, session} = Checkout.get_session(scope, session.id)
       pricing = Checkout.build_pricing(session.order)
       steps = Checkout.checkout_steps(scope, session.order, pricing)
       {:ok, session} = Checkout.update_session(scope, session, %{current_step: :review})
@@ -586,13 +589,17 @@ defmodule Harbor.CheckoutTest do
       cart_item_fixture(cart, %{variant_id: variant.id})
       {:ok, session} = Checkout.create_session(scope, cart)
 
+      {:ok, order} = Orders.update_order(scope, session.order, %{address_country: "US"})
+      refute Repo.reload!(order).address_country
+      session = Checkout.reload_session(session)
+
       assert {:error, changeset} = Checkout.submit_checkout(scope, session)
       assert errors_on(changeset).shipping_address_id == ["can't be blank"]
       assert Repo.get!(Session, session.id).status == :active
       assert Repo.get!(Cart, cart.id).status == :active
     end
 
-    test "submits a physical order without delivery, payment, or tax integrations" do
+    test "uses the accepted destination after an address edit without optional integrations" do
       Settings.update(Scope.for_system(), %{
         address_enabled: true,
         delivery_enabled: false,
@@ -609,17 +616,30 @@ defmodule Harbor.CheckoutTest do
       assert {:ok, session, scope} =
                Checkout.complete_contact_step(scope, session, %{"email" => "buyer@example.com"})
 
-      assert {:ok, session} =
-               Checkout.complete_shipping_step(scope, session, %{
-                 "first_name" => "Jane",
-                 "last_name" => "Doe",
-                 "line1" => "1 Main St",
-                 "city" => "Portland",
-                 "region" => "OR",
-                 "postal_code" => "97205",
-                 "country" => "US",
-                 "phone" => "555-0100"
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
+
+      assert {:ok, _address} =
+               Customers.update_address(scope, session.order.shipping_address, %{
+                 line1: "99 New St",
+                 city: "Seattle",
+                 region: "WA",
+                 postal_code: "98101"
                })
+
+      session = Checkout.reload_session(session)
+
+      assert Checkout.build_pricing(session.order).meta.shipping_address == %{
+               city: "Portland",
+               region: "OR",
+               postal_code: "97205",
+               country: "US"
+             }
+
+      assert Harbor.Checkout.DefaultCallbacks.tax_address(scope, session) == %{
+               region: "OR",
+               postal_code: "97205",
+               country: "US"
+             }
 
       assert {:ok, order} = Checkout.submit_checkout(scope, session)
 
@@ -692,46 +712,14 @@ defmodule Harbor.CheckoutTest do
       # Shipping method
       delivery_method = delivery_method_fixture(%{price: Money.new(:USD, 15)})
 
-      # Addresses (tied to a user scope)
-
-      billing =
-        address_fixture(scope, %{
-          first_name: "Bilbo",
-          last_name: "Baggins",
-          line1: "1 Bagshot Row",
-          city: "Hobbiton",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "+1-555-0001"
-        })
-
-      shipping =
-        address_fixture(scope, %{
-          first_name: "Frodo",
-          last_name: "Baggins",
-          line1: "1 Bagshot Row",
-          city: "Hobbiton",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "+1-555-0002"
-        })
-
-      # Session that ties everything together
       {:ok, session} = Checkout.create_session(scope, cart)
-      order = session.order
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
 
-      order
-      |> Order.changeset(
-        %{
-          billing_address_id: billing.id,
-          shipping_address_id: shipping.id,
-          delivery_method_id: delivery_method.id
-        },
-        scope
-      )
-      |> Repo.update!()
+      {:ok, session} =
+        Checkout.complete_delivery_step(scope, session, %{delivery_method_id: delivery_method.id})
+
+      order = session.order
+      shipping = order.shipping_address
 
       expect(Harbor.CheckoutCallbacksMock, :tax_address, fn ^scope, prepared ->
         refute Harbor.TestRepo.in_transaction?()
@@ -794,31 +782,11 @@ defmodule Harbor.CheckoutTest do
       cart_item_fixture(cart, %{variant_id: variant.id, quantity: 1})
       delivery_method = delivery_method_fixture(%{price: Money.new(:USD, 1)})
 
-      address =
-        address_fixture(scope, %{
-          first_name: "Jessie",
-          last_name: "Doe",
-          line1: "Main St",
-          city: "Town",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "555-1010"
-        })
-
       {:ok, session} = Checkout.create_session(scope, cart)
-      order = session.order
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
 
-      order
-      |> Order.changeset(
-        %{
-          billing_address_id: address.id,
-          shipping_address_id: address.id,
-          delivery_method_id: delivery_method.id
-        },
-        scope
-      )
-      |> Repo.update!()
+      {:ok, session} =
+        Checkout.complete_delivery_step(scope, session, %{delivery_method_id: delivery_method.id})
 
       variant
       |> Harbor.Catalog.Variant.changeset(%{enabled: false})
@@ -831,7 +799,7 @@ defmodule Harbor.CheckoutTest do
              ]
     end
 
-    test "is idempotent when called multiple times for the same session" do
+    test "returns the same order on retry after the address book entry is deleted" do
       variant = variant_fixture()
       user = user_fixture()
       scope = user_scope_fixture(user)
@@ -839,31 +807,13 @@ defmodule Harbor.CheckoutTest do
       cart_item_fixture(cart, %{variant_id: variant.id, quantity: 1})
       delivery_method = delivery_method_fixture(%{price: Money.new(:USD, 1)})
 
-      address =
-        address_fixture(scope, %{
-          first_name: "Jessie",
-          last_name: "Doe",
-          line1: "Main St",
-          city: "Town",
-          region: "OR",
-          postal_code: "97205",
-          country: "US",
-          phone: "555-1010"
-        })
-
       {:ok, session} = Checkout.create_session(scope, cart)
-      order = session.order
+      {:ok, session} = Checkout.complete_shipping_step(scope, session, shipping_params())
+      address = session.order.shipping_address
+      assert {:ok, _address} = Customers.delete_address(scope, address)
 
-      order
-      |> Order.changeset(
-        %{
-          billing_address_id: address.id,
-          shipping_address_id: address.id,
-          delivery_method_id: delivery_method.id
-        },
-        scope
-      )
-      |> Repo.update!()
+      {:ok, session} =
+        Checkout.complete_delivery_step(scope, session, %{delivery_method_id: delivery_method.id})
 
       expect(
         Harbor.CheckoutCallbacksMock,
@@ -878,9 +828,28 @@ defmodule Harbor.CheckoutTest do
         {:ok, %{id: "taxid", amount: 1000, line_items: []}}
       end)
 
+      assert Checkout.build_pricing(session.order).meta.shipping_address ==
+               Map.take(address, [:city, :country, :region, :postal_code])
+
       assert {:ok, order1} = Checkout.submit_checkout(scope, session)
+      refute order1.shipping_address_id
+      assert order1.address_line1 == address.line1
       assert {:ok, order2} = Checkout.submit_checkout(scope, session)
       assert order1.id == order2.id
     end
+  end
+
+  defp shipping_params do
+    %{
+      "first_name" => "Jane",
+      "last_name" => "Doe",
+      "line1" => "1 Main St",
+      "line2" => "Unit 2",
+      "city" => "Portland",
+      "region" => "OR",
+      "postal_code" => "97205",
+      "country" => "US",
+      "phone" => "555-0100"
+    }
   end
 end

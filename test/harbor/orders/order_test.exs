@@ -28,6 +28,21 @@ defmodule Harbor.Orders.OrderTest do
       assert errors_on(changeset).shipping_address_id == ["can't be blank"]
     end
 
+    test "requires a shipping snapshot for shipped orders even when address collection is disabled" do
+      scope = Scope.for_system()
+      delivery_method = delivery_method_fixture(%{fulfillment_type: :ship})
+
+      order =
+        order_fixture(scope, %{status: :draft, delivery_method_id: delivery_method.id})
+        |> Repo.preload([:customer, :delivery_method, :items])
+
+      changeset =
+        Order.submit_changeset(order, %{address_country: "US"}, scope, address_enabled: false)
+
+      assert errors_on(changeset).shipping_address_id == ["can't be blank"]
+      refute get_field(changeset, :address_country)
+    end
+
     test "does not require an address for pickup fulfillment" do
       delivery_method = delivery_method_fixture(%{fulfillment_type: :pickup})
       scope = Scope.for_system()

@@ -3,8 +3,7 @@ defmodule Harbor.Checkout.Callbacks do
   Behaviour for customizing checkout in a host application.
 
   `use Harbor.Checkout.Callbacks` provides overridable default implementations.
-  For example, a host can add a fallback to the default `c:tax_address/2`, which
-  uses the order's shipping address:
+  For example, a host can add a fallback to the default `c:tax_address/2`:
 
       defmodule MyApp.CheckoutCallbacks do
         use Harbor.Checkout.Callbacks
@@ -35,9 +34,10 @@ defmodule Harbor.Checkout.Callbacks do
   shipping address preloaded. Harbor calls this callback outside write
   transactions during tax preparation and submission validation.
 
-  The default implementation returns the order's shipping address as a map, or
-  `nil` when no shipping address exists. An override can call
-  `super(scope, session)` to obtain this default result.
+  The default implementation returns the shipping address snapshot saved on
+  the order when the shipping step was completed, or `nil` before that step.
+  Editing or deleting the address book entry does not change the snapshot.
+  An override can call `super(scope, session)` to obtain this default result.
 
   The address map has a required `:country` key and optional `:region` and
   `:postal_code` keys. Omitted optional fields are passed to the tax provider as
@@ -54,9 +54,14 @@ defmodule Harbor.Checkout.Callbacks do
 
       @impl Harbor.Checkout.Callbacks
       def tax_address(_scope, session) do
-        case session.order.shipping_address do
-          nil -> nil
-          address -> Map.take(address, [:country, :region, :postal_code])
+        order = session.order
+
+        if Harbor.Orders.Order.shipping_address_complete?(order) do
+          %{
+            country: order.address_country,
+            region: order.address_region,
+            postal_code: order.address_postal_code
+          }
         end
       end
 
