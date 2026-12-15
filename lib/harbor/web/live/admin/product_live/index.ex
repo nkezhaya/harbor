@@ -16,16 +16,18 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
       current_path={@current_path}
       socket={@socket}
     >
-      <.header :if={not @products_empty?}>
-        Listing Products
-        <:actions>
-          <.button variant="primary" navigate={admin_path(@socket, "/products/new")}>
-            <.icon name="hero-plus" /> New Product
-          </.button>
-        </:actions>
-      </.header>
+      <div :if={@pagination.total > 0} id="products-header" class="scroll-mt-20">
+        <.header>
+          Listing Products
+          <:actions>
+            <.button variant="primary" navigate={admin_path(@socket, "/products/new")}>
+              <.icon name="hero-plus" /> New Product
+            </.button>
+          </:actions>
+        </.header>
+      </div>
 
-      <div :if={@products_empty?} class="mt-8">
+      <div :if={@pagination.total == 0} class="mt-8">
         <.empty_state
           icon="hero-shopping-bag"
           action_label="New Product"
@@ -37,7 +39,7 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
       </div>
 
       <.table
-        :if={!@products_empty?}
+        :if={@pagination.total > 0}
         id="products"
         rows={@streams.products}
         row_click={
@@ -68,6 +70,13 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
           </.link>
         </:action>
       </.table>
+
+      <.pagination
+        id="products-pagination"
+        page={@pagination.page}
+        total_pages={@pagination.total_pages}
+        page_path={&products_path(@socket, @params, &1)}
+      />
     </AdminLayouts.app>
     """
   end
@@ -79,12 +88,7 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    %{entries: products} = Catalog.list_products(socket.assigns.current_scope, params)
-
-    {:noreply,
-     socket
-     |> assign(:products_empty?, products == [])
-     |> stream(:products, products, reset: true)}
+    {:noreply, load_products(socket, params)}
   end
 
   @impl true
@@ -92,11 +96,37 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
     product = Catalog.get_product!(id)
     {:ok, _} = Catalog.delete_product(product)
 
-    %{entries: products} = Catalog.list_products(socket.assigns.current_scope)
+    %{params: params, pagination: pagination} = socket.assigns
 
-    {:noreply,
-     socket
-     |> assign(:products_empty?, products == [])
-     |> stream(:products, products, reset: true)}
+    if last_page_disappears?(pagination) do
+      path = products_path(socket, params, pagination.page - 1)
+      {:noreply, push_patch(socket, to: path, replace: true)}
+    else
+      {:noreply, load_products(socket, params)}
+    end
+  end
+
+  defp load_products(socket, params) do
+    result = Catalog.list_products(socket.assigns.current_scope, params)
+    {products, pagination} = Map.pop!(result, :entries)
+
+    socket
+    |> assign(params: params, pagination: pagination)
+    |> stream(:products, products, reset: true)
+  end
+
+  defp last_page_disappears?(%{page: page, per_page: per_page, total: total}) do
+    page > 1 and total - 1 == (page - 1) * per_page
+  end
+
+  defp products_path(socket, params, page) do
+    params = if page == 1, do: Map.delete(params, "page"), else: Map.put(params, "page", page)
+    query = if map_size(params) > 0, do: Plug.Conn.Query.encode(params)
+
+    URI.to_string(%URI{
+      path: admin_path(socket, "/products"),
+      query: query,
+      fragment: "products-header"
+    })
   end
 end

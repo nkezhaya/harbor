@@ -112,8 +112,9 @@ defmodule Harbor.Web.CoreComponents do
     base_class = Map.fetch!(variants, assigns[:variant])
     size_class = Map.fetch!(sizes, assigns[:size])
 
-    class = [shared_class, base_class, rest[:class], size_class]
-    assigns = assign(assigns, :class, class)
+    {extra_class, rest} = Map.pop(rest, :class)
+    class = [shared_class, base_class, extra_class, size_class]
+    assigns = assign(assigns, class: class, rest: rest)
 
     cond do
       rest[:href] || rest[:navigate] || rest[:patch] ->
@@ -558,6 +559,81 @@ defmodule Harbor.Web.CoreComponents do
       </table>
     </div>
     """
+  end
+
+  @doc """
+  Renders LiveView pagination controls when there is more than one page.
+  `page_path` receives a page number and returns the path to patch to.
+  """
+  attr :id, :string, required: true
+  attr :page, :integer, required: true
+  attr :total_pages, :integer, required: true
+  attr :page_path, {:fun, 1}, required: true
+
+  def pagination(assigns) do
+    ~H"""
+    <nav
+      :if={@total_pages > 1}
+      id={@id}
+      aria-label={gettext("Pagination")}
+      class="mt-6 flex items-center justify-between gap-2"
+    >
+      <div class="flex-1">
+        <.button
+          id={"#{@id}-previous"}
+          patch={if @page > 1, do: @page_path.(@page - 1)}
+          disabled={@page == 1}
+          class="disabled:opacity-50"
+        >
+          {gettext("Previous")}
+        </.button>
+      </div>
+
+      <span class="text-center text-sm text-gray-600 sm:hidden dark:text-gray-300">
+        {gettext("Page %{page} of %{total}", page: @page, total: @total_pages)}
+      </span>
+      <div class="hidden items-center gap-1.5 sm:flex">
+        <span :for={item <- pagination_items(@page, @total_pages)}>
+          <%= if item == :ellipsis do %>
+            <span aria-hidden="true" class="px-1 text-gray-500 dark:text-gray-400">…</span>
+          <% else %>
+            <.button
+              id={"#{@id}-page-#{item}"}
+              patch={@page_path.(item)}
+              variant={if item == @page, do: "primary"}
+              aria-label={gettext("Page %{page}", page: item)}
+              aria-current={if item == @page, do: "page"}
+              class="min-w-9"
+            >
+              {item}
+            </.button>
+          <% end %>
+        </span>
+      </div>
+
+      <div class="flex flex-1 justify-end">
+        <.button
+          id={"#{@id}-next"}
+          patch={if @page < @total_pages, do: @page_path.(@page + 1)}
+          disabled={@page == @total_pages}
+          class="disabled:opacity-50"
+        >
+          {gettext("Next")}
+        </.button>
+      </div>
+    </nav>
+    """
+  end
+
+  defp pagination_items(_page, total) when total <= 7, do: 1..total
+  defp pagination_items(page, total) when page <= 4, do: [1, 2, 3, 4, 5, :ellipsis, total]
+
+  defp pagination_items(page, total) when page >= total - 3 do
+    [1, :ellipsis | Enum.to_list((total - 4)..total)]
+  end
+
+  defp pagination_items(page, total) do
+    [1, :ellipsis, page - 1, page, page + 1, :ellipsis, total]
   end
 
   @doc """

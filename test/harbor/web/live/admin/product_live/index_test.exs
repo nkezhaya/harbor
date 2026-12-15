@@ -17,11 +17,71 @@ defmodule Harbor.Web.Admin.ProductLive.IndexTest do
     [taxon: taxon, product_type: product_type, product: product]
   end
 
-  test "lists all products", %{conn: conn, product: product} do
+  test "lists products without pagination when there is only one page", %{
+    conn: conn,
+    product: product
+  } do
     {:ok, index_live, _html} = live(conn, "/admin/products")
 
     assert has_element?(index_live, "h1", "Listing Products")
     assert has_element?(index_live, "#products-#{product.id}", product.name)
+    refute has_element?(index_live, "#products-pagination")
+  end
+
+  test "patches between pages while preserving filters, sort and page size", %{conn: conn} do
+    [first, second] =
+      for name <- ~w(Alpha Beta) do
+        product_with_options_fixture([{"Color", ["Red", "Blue"]}], %{name: name, status: :draft})
+      end
+
+    params = %{
+      "options" => %{"color" => "red"},
+      "status" => "draft",
+      "sort" => "name_asc",
+      "per_page" => "1"
+    }
+
+    path = "/admin/products?#{Plug.Conn.Query.encode(params)}"
+    {:ok, view, _html} = live(conn, path)
+
+    assert has_element?(view, "#products-#{first.id}")
+    refute has_element?(view, "#products-#{second.id}")
+    assert has_element?(view, "#products-pagination-previous[disabled]")
+    assert has_element?(view, "#products-pagination-page-1[aria-current=page]")
+
+    view |> element("#products-pagination-next") |> render_click()
+
+    assert %{path: "/admin/products", query: query} = URI.parse(assert_patch(view))
+    assert Plug.Conn.Query.decode(query) == Map.put(params, "page", "2")
+    refute has_element?(view, "#products-#{first.id}")
+    assert has_element?(view, "#products-#{second.id}")
+    assert has_element?(view, "#products-pagination-page-2[aria-current=page]")
+    assert has_element?(view, "#products-pagination-next[disabled]")
+
+    view |> element("#products-pagination-previous") |> render_click()
+
+    assert_patch(view, path)
+    assert has_element?(view, "#products-#{first.id}")
+    refute has_element?(view, "#products-#{second.id}")
+  end
+
+  test "uses the clamped page and keeps long page lists compact", %{conn: conn} do
+    for _ <- 1..8, do: product_fixture(%{status: :draft})
+    {:ok, view, _html} = live(conn, "/admin/products?page=999&per_page=1")
+
+    assert has_element?(view, "#products-pagination-page-9[aria-current=page]")
+    assert has_element?(view, "#products-pagination-next[disabled]")
+    refute has_element?(view, "#products-pagination-page-2")
+
+    view |> element("#products-pagination-page-5") |> render_click()
+
+    assert_patch(view, "/admin/products?page=5&per_page=1")
+    assert has_element?(view, "#products-pagination-page-5[aria-current=page]")
+    assert has_element?(view, "#products-pagination", "Page 5 of 9")
+    assert has_element?(view, "#products-pagination-page-1")
+    assert has_element?(view, "#products-pagination-page-9")
+    refute has_element?(view, "#products-pagination-page-3")
+    refute has_element?(view, "#products-pagination-page-7")
   end
 
   test "saves new product", %{conn: conn, taxon: taxon, product_type: product_type} do
@@ -115,6 +175,27 @@ defmodule Harbor.Web.Admin.ProductLive.IndexTest do
 
     assert index_live |> element("#products-#{product.id} a", "Delete") |> render_click()
     refute has_element?(index_live, "#products-#{product.id}")
+  end
+
+  test "deletion stays on the filtered page until the last page disappears", %{conn: conn} do
+    [first, second, third] =
+      for name <- ~w(Alpha Beta Gamma), do: product_fixture(%{name: name, status: :draft})
+
+    {:ok, view, _html} =
+      live(conn, "/admin/products?page=2&per_page=1&sort=name_asc&status=draft")
+
+    view |> element("#products-#{second.id} a", "Delete") |> render_click()
+
+    assert has_element?(view, "#products-#{third.id}")
+    refute has_element?(view, "#products-#{first.id}")
+    assert has_element?(view, "#products-pagination-page-2[aria-current=page]")
+    assert has_element?(view, "#products-pagination-next[disabled]")
+
+    view |> element("#products-#{third.id} a", "Delete") |> render_click()
+
+    assert_patch(view, "/admin/products?per_page=1&sort=name_asc&status=draft")
+    assert has_element?(view, "#products-#{first.id}")
+    refute has_element?(view, "#products-pagination")
   end
 
   test "saves a product with multiple taxons and product options", %{
