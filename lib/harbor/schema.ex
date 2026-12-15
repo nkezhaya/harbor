@@ -4,7 +4,7 @@ defmodule Harbor.Schema do
   """
   import Ecto.Changeset
 
-  @prefix Application.compile_env(:harbor, :schema_prefix, "harbor")
+  @prefix Application.compile_env(:harbor, :schema_prefix, "public")
 
   unless is_binary(@prefix) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,62}\z/, @prefix) do
     raise ArgumentError,

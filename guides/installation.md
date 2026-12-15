@@ -74,7 +74,7 @@ config :harbor, :cdn_url, "https://my-distribution.cloudfront.net"
 
 ## Run migrations
 
-Harbor tables use the `harbor` schema by default. To use a different schema,
+Harbor tables use the `public` schema by default. To use a different schema,
 set the prefix before compiling Harbor:
 
 ```elixir
