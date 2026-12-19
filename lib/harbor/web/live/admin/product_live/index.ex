@@ -20,7 +20,7 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
       <div id="products-header" class="scroll-mt-20">
         <.header>
           Listing Products
-          <:actions :if={@pagination.total > 0}>
+          <:actions :if={@pagination.total > 0 or @searching?}>
             <.button variant="primary" navigate={admin_path(@socket, "/products/new")}>
               <.icon name="hero-plus" /> New Product
             </.button>
@@ -32,17 +32,23 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
           aria-label="Products"
           class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_11rem]"
         >
-          <div class="sm:max-w-lg">
+          <.form
+            for={@form}
+            id="products-search-form"
+            phx-change="search"
+            phx-submit="search"
+            class="sm:max-w-lg"
+          >
             <.input
               id="products-search"
-              name="search"
+              field={@form[:search]}
               type="search"
               icon="hero-magnifying-glass-mini"
-              value=""
+              phx-debounce="300"
               aria-label="Search products"
               placeholder="Search by name or SKU"
             />
-          </div>
+          </.form>
           <.input
             id="products-status"
             name="status"
@@ -72,14 +78,24 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
       </div>
 
       <div :if={@pagination.total == 0} class="mt-8">
-        <.empty_state
-          icon="hero-shopping-bag"
-          action_label="New Product"
-          navigate={admin_path(@socket, "/products/new")}
-        >
-          <:header>No products</:header>
-          <:subheader>Add your first product to start building your catalog.</:subheader>
-        </.empty_state>
+        <%= if @searching? do %>
+          <p
+            id="products-no-results"
+            role="status"
+            class="text-center text-sm text-gray-500 dark:text-gray-400"
+          >
+            No products match your search.
+          </p>
+        <% else %>
+          <.empty_state
+            icon="hero-shopping-bag"
+            action_label="New Product"
+            navigate={admin_path(@socket, "/products/new")}
+          >
+            <:header>No products</:header>
+            <:subheader>Add your first product to start building your catalog.</:subheader>
+          </.empty_state>
+        <% end %>
       </div>
 
       <.table
@@ -136,6 +152,20 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
   end
 
   @impl true
+  def handle_event("search", params, socket) do
+    %{current_scope: scope, params: current_params} = socket.assigns
+    %{search: search} = ProductQuery.new(scope, params)
+
+    if search == current_params["search"] do
+      {:noreply, socket}
+    else
+      params = Map.drop(current_params, ["page", "search"])
+      params = if search, do: Map.put(params, "search", search), else: params
+
+      {:noreply, push_patch(socket, to: products_path(socket, params), replace: true)}
+    end
+  end
+
   def handle_event("delete", %{"id" => id}, socket) do
     product = Catalog.get_product!(id)
     {:ok, _} = Catalog.delete_product(product)
@@ -151,11 +181,18 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
   end
 
   defp load_products(socket, params) do
-    result = Catalog.list_products(socket.assigns.current_scope, params)
+    scope = socket.assigns.current_scope
+    query = ProductQuery.new(scope, params)
+    result = Catalog.list_products(scope, params)
     {products, pagination} = Map.pop!(result, :entries)
 
     socket
-    |> assign(params: params, pagination: pagination)
+    |> assign(
+      params: params,
+      pagination: pagination,
+      form: to_form(%{"search" => query.search}),
+      searching?: not is_nil(query.search)
+    )
     |> stream(:products, products, reset: true)
   end
 
@@ -165,12 +202,11 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
 
   defp products_path(socket, params, page) do
     params = if page == 1, do: Map.delete(params, "page"), else: Map.put(params, "page", page)
-    query = if map_size(params) > 0, do: Plug.Conn.Query.encode(params)
+    products_path(socket, params) <> "#products-header"
+  end
 
-    URI.to_string(%URI{
-      path: admin_path(socket, "/products"),
-      query: query,
-      fragment: "products-header"
-    })
+  defp products_path(socket, params) do
+    query = if map_size(params) > 0, do: Plug.Conn.Query.encode(params)
+    URI.to_string(%URI{path: admin_path(socket, "/products"), query: query})
   end
 end

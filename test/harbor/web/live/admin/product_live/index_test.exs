@@ -28,6 +28,77 @@ defmodule Harbor.Web.Admin.ProductLive.IndexTest do
     refute has_element?(index_live, "#products-pagination")
   end
 
+  test "searches as you type and accepts a SKU on submit", %{conn: conn, product: product} do
+    draft = product_fixture(%{name: "Wool Blanket", status: :draft})
+    {:ok, view, _html} = live(conn, "/admin/products")
+
+    view |> form("#products-search-form", search: "  wool  ") |> render_change()
+
+    assert_patch(view, "/admin/products?search=wool")
+    assert has_element?(view, "#products-search[value=wool]")
+    assert has_element?(view, "#products-#{draft.id}")
+    refute has_element?(view, "#products-#{product.id}")
+
+    sku = product.master_variant.sku
+    view |> form("#products-search-form", search: sku) |> render_submit()
+
+    assert_patch(view, "/admin/products?search=#{sku}")
+    assert has_element?(view, "#products-#{product.id}")
+    refute has_element?(view, "#products-#{draft.id}")
+  end
+
+  test "shows an unmatched URL search and restores the product list when cleared", %{
+    conn: conn,
+    product: product
+  } do
+    {:ok, view, _html} = live(conn, "/admin/products?search=unicorn")
+
+    assert has_element?(view, "#products-search[value=unicorn]")
+    assert has_element?(view, "#products-no-results", "No products match your search.")
+    refute has_element?(view, "#products")
+
+    view |> form("#products-search-form", search: "") |> render_change()
+
+    assert_patch(view, "/admin/products")
+    refute has_element?(view, "#products-no-results")
+    assert has_element?(view, "#products-#{product.id}")
+  end
+
+  test "search resets the page, keeps listing options and persists across pages", %{conn: conn} do
+    [first, second] =
+      for name <- ~w(Beanie Scarf) do
+        product_fixture(%{name: name, description: "Merino wool", status: :draft})
+      end
+
+    {:ok, view, _html} =
+      live(conn, "/admin/products?page=2&per_page=1&sort=name_asc&status=draft")
+
+    assert has_element?(view, "#products-#{second.id}")
+
+    view |> form("#products-search-form", search: "merino") |> render_change()
+
+    assert_patch(view, "/admin/products?per_page=1&search=merino&sort=name_asc&status=draft")
+    assert has_element?(view, "#products-#{first.id}")
+
+    view |> element("#products-pagination-next") |> render_click()
+
+    assert_patch(
+      view,
+      "/admin/products?page=2&per_page=1&search=merino&sort=name_asc&status=draft"
+    )
+
+    assert has_element?(view, "#products-search[value=merino]")
+    assert has_element?(view, "#products-#{second.id}")
+
+    view |> form("#products-search-form", search: "merino") |> render_submit()
+    refute_patched(view)
+
+    view |> form("#products-search-form", search: "   ") |> render_change()
+
+    assert_patch(view, "/admin/products?per_page=1&sort=name_asc&status=draft")
+    assert has_element?(view, "#products-#{first.id}")
+  end
+
   test "patches between pages while preserving filters, sort and page size", %{conn: conn} do
     [first, second] =
       for name <- ~w(Alpha Beta) do
