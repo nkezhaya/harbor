@@ -5,6 +5,7 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
   use Harbor.Web, :live_view
 
   alias Harbor.Catalog
+  alias Harbor.Catalog.ProductQuery
 
   @impl true
   def render(assigns) do
@@ -16,15 +17,61 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
       current_path={@current_path}
       socket={@socket}
     >
-      <div :if={@pagination.total > 0} id="products-header" class="scroll-mt-20">
+      <div id="products-header" class="scroll-mt-20">
         <.header>
           Listing Products
-          <:actions>
+          <:actions :if={@pagination.total > 0}>
             <.button variant="primary" navigate={admin_path(@socket, "/products/new")}>
               <.icon name="hero-plus" /> New Product
             </.button>
           </:actions>
         </.header>
+
+        <search
+          id="products-filters"
+          aria-label="Products"
+          class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_11rem]"
+        >
+          <div class="relative sm:max-w-lg [&_input]:pl-10">
+            <.input
+              id="products-search"
+              name="search"
+              type="search"
+              value=""
+              aria-label="Search products"
+              placeholder="Search by name or SKU"
+            />
+            <.icon
+              name="hero-magnifying-glass-mini"
+              class="pointer-events-none absolute inset-y-0 left-3 my-auto size-5 text-gray-400 dark:text-gray-500"
+            />
+          </div>
+          <.input
+            id="products-status"
+            name="status"
+            type="select"
+            value=""
+            aria-label="Filter by status"
+            prompt="All statuses"
+            options={
+              for status <- Ecto.Enum.values(ProductQuery, :status), do: {humanize(status), status}
+            }
+          />
+          <.input
+            id="products-sort"
+            name="sort"
+            type="select"
+            value="newest"
+            aria-label="Sort products by"
+            options={[
+              {"Newest first", "newest"},
+              {"Name: A to Z", "name_asc"},
+              {"Name: Z to A", "name_desc"},
+              {"Price: Low to high", "price_asc"},
+              {"Price: High to low", "price_desc"}
+            ]}
+          />
+        </search>
       </div>
 
       <div :if={@pagination.total == 0} class="mt-8">
