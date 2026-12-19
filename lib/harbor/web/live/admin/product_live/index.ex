@@ -6,6 +6,7 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
 
   alias Harbor.Catalog
   alias Harbor.Catalog.ProductQuery
+  alias Harbor.Web.PaginationHelpers
 
   @impl true
   def render(assigns) do
@@ -169,7 +170,7 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
 
     %{params: params, pagination: pagination} = socket.assigns
 
-    if last_page_disappears?(pagination) do
+    if PaginationHelpers.last_page_disappears?(pagination) do
       path = products_path(socket, params, pagination.page - 1)
       {:noreply, push_patch(socket, to: path, replace: true)}
     else
@@ -198,10 +199,6 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
     %{"search" => query.search, "status" => query.status, "sort" => query.sort}
   end
 
-  defp last_page_disappears?(%{page: page, per_page: per_page, total: total}) do
-    page > 1 and total - 1 == (page - 1) * per_page
-  end
-
   defp search_path(socket, filters) do
     params =
       socket.assigns.params
@@ -212,11 +209,11 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
   end
 
   defp products_path(socket, params, page) do
-    products_path(socket, Map.put(params, "page", page)) <> "#products-header"
+    products_path(socket, PaginationHelpers.put_page(params, page)) <> "#products-header"
   end
 
   defp products_path(socket, params) do
-    defaults = Map.put(form_params(%ProductQuery{}), "page", 1)
+    defaults = form_params(%ProductQuery{})
     params = Map.reject(params, fn pair -> pair in defaults end)
     admin_path(socket, "/products", params)
   end

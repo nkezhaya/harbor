@@ -2,6 +2,7 @@ defmodule Harbor.Web.Admin.CustomerLive.Index do
   use Harbor.Web, :live_view
 
   alias Harbor.Customers
+  alias Harbor.Web.PaginationHelpers
 
   @impl true
   def render(assigns) do
@@ -13,16 +14,18 @@ defmodule Harbor.Web.Admin.CustomerLive.Index do
       current_path={@current_path}
       socket={@socket}
     >
-      <.header :if={not @customers_empty?}>
-        Listing Customers
-        <:actions>
-          <.button variant="primary" navigate={admin_path(@socket, "/customers/new")}>
-            <.icon name="hero-plus" /> New Customer
-          </.button>
-        </:actions>
-      </.header>
+      <div :if={@pagination.total > 0} id="customers-header" class="scroll-mt-20">
+        <.header>
+          Listing Customers
+          <:actions>
+            <.button variant="primary" navigate={admin_path(@socket, "/customers/new")}>
+              <.icon name="hero-plus" /> New Customer
+            </.button>
+          </:actions>
+        </.header>
+      </div>
 
-      <div :if={@customers_empty?} class="mt-8">
+      <div :if={@pagination.total == 0} class="mt-8">
         <.empty_state
           icon="hero-user-group"
           action_label="New Customer"
@@ -34,7 +37,7 @@ defmodule Harbor.Web.Admin.CustomerLive.Index do
       </div>
 
       <.table
-        :if={not @customers_empty?}
+        :if={@pagination.total > 0}
         id="customers"
         rows={@streams.customers}
         row_click={
@@ -68,31 +71,52 @@ defmodule Harbor.Web.Admin.CustomerLive.Index do
           </.link>
         </:action>
       </.table>
+
+      <.pagination
+        id="customers-pagination"
+        page={@pagination.page}
+        total_pages={@pagination.total_pages}
+        page_path={&customers_path(@socket, @params, &1)}
+      />
     </AdminLayouts.app>
     """
   end
 
   @impl true
   def mount(_params, _session, socket) do
-    customers = Customers.list_customers(socket.assigns.current_scope)
-
-    {:ok,
-     socket
-     |> assign(:page_title, "Listing Customers")
-     |> assign(:customers_empty?, customers == [])
-     |> stream(:customers, customers)}
+    {:ok, assign(socket, :page_title, "Listing Customers")}
   end
 
   @impl true
-  def handle_event("delete", %{"id" => id}, %{assigns: %{current_scope: current_scope}} = socket) do
-    customer = Customers.get_customer!(current_scope, id)
-    {:ok, _} = Customers.delete_customer(current_scope, customer)
+  def handle_params(params, _uri, socket) do
+    {:noreply, load_customers(socket, params)}
+  end
 
-    customers = Customers.list_customers(current_scope)
+  @impl true
+  def handle_event("delete", %{"id" => id}, socket) do
+    %{current_scope: scope, params: params, pagination: pagination} = socket.assigns
+    customer = Customers.get_customer!(scope, id)
+    {:ok, _} = Customers.delete_customer(scope, customer)
 
-    {:noreply,
-     socket
-     |> assign(:customers_empty?, customers == [])
-     |> stream(:customers, customers, reset: true)}
+    if PaginationHelpers.last_page_disappears?(pagination) do
+      path = customers_path(socket, params, pagination.page - 1)
+      {:noreply, push_patch(socket, to: path, replace: true)}
+    else
+      {:noreply, load_customers(socket, params)}
+    end
+  end
+
+  defp load_customers(socket, params) do
+    result = Customers.list_customers(socket.assigns.current_scope, params)
+    {customers, pagination} = Map.pop!(result, :entries)
+
+    socket
+    |> assign(params: params, pagination: pagination)
+    |> stream(:customers, customers, reset: true)
+  end
+
+  defp customers_path(socket, params, page) do
+    admin_path(socket, "/customers", PaginationHelpers.put_page(params, page)) <>
+      "#customers-header"
   end
 end

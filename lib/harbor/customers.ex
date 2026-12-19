@@ -6,18 +6,34 @@ defmodule Harbor.Customers do
   import Harbor.Authorization
 
   alias Harbor.Accounts.Scope
-  alias Harbor.Customers.{Address, Customer}
+  alias Harbor.Customers.{Address, Customer, CustomerQuery}
   alias Harbor.Repo
 
   @doc """
-  Returns the list of customers.
+  Returns all non-deleted customers for admins.
   """
   def list_customers(%Scope{} = scope) do
-    ensure_admin!(scope)
-
-    Customer
-    |> where([c], is_nil(c.deleted_at))
+    scope
+    |> customers_query()
     |> Repo.all()
+  end
+
+  @doc """
+  Returns a page of non-deleted customers for admins, newest first.
+
+  Accepts `"page"` and `"per_page"` parameters and returns entries and
+  pagination metadata as in `Harbor.Repo.paginate/2`.
+  """
+  def list_customers(%Scope{} = scope, params) do
+    scope
+    |> customers_query()
+    |> order_by(desc: :inserted_at, desc: :id)
+    |> Repo.paginate(CustomerQuery.new(params))
+  end
+
+  defp customers_query(scope) do
+    ensure_admin!(scope)
+    where(Customer, [c], is_nil(c.deleted_at))
   end
 
   @doc """

@@ -15,6 +15,39 @@ defmodule Harbor.CustomersTest do
     end
   end
 
+  describe "list_customers/2" do
+    test "paginates non-deleted customers newest first" do
+      scope = admin_scope_fixture()
+      older = customer_fixture(scope)
+      deleted = customer_fixture(scope)
+      newest = customer_fixture(scope)
+      {:ok, _} = Customers.delete_customer(scope, deleted)
+
+      assert %{entries: [^newest, ^older], page: 1, per_page: 2, total: 3, total_pages: 2} =
+               Customers.list_customers(scope, %{"per_page" => "2"})
+
+      assert %{entries: [last], page: 2} =
+               Customers.list_customers(scope, %{"page" => "2", "per_page" => "2"})
+
+      assert last.id == scope.customer.id
+    end
+
+    test "uses the defaults for invalid pagination parameters" do
+      scope = admin_scope_fixture()
+
+      assert %{page: 1, per_page: 20} =
+               Customers.list_customers(scope, %{"page" => "bad", "per_page" => "bad"})
+    end
+
+    test "requires an admin scope" do
+      scope = user_scope_fixture()
+
+      assert_raise Harbor.UnauthorizedError, fn ->
+        Customers.list_customers(scope, %{})
+      end
+    end
+  end
+
   describe "get_customer!/2" do
     test "returns the customer for the scope" do
       scope = guest_scope_fixture()
