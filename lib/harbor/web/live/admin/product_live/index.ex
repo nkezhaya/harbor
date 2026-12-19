@@ -32,18 +32,15 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
           aria-label="Products"
           class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_11rem]"
         >
-          <div class="relative sm:max-w-lg [&_input]:pl-10">
+          <div class="sm:max-w-lg">
             <.input
               id="products-search"
               name="search"
               type="search"
+              icon="hero-magnifying-glass-mini"
               value=""
               aria-label="Search products"
               placeholder="Search by name or SKU"
-            />
-            <.icon
-              name="hero-magnifying-glass-mini"
-              class="pointer-events-none absolute inset-y-0 left-3 my-auto size-5 text-gray-400 dark:text-gray-500"
             />
           </div>
           <.input

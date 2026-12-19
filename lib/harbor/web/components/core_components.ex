@@ -217,6 +217,7 @@ defmodule Harbor.Web.CoreComponents do
   attr :id, :any, default: nil
   attr :name, :any
   attr :label, :string, default: nil
+  attr :icon, :string, default: nil, doc: "a leading icon for single-line text inputs"
   attr :value, :any
 
   attr :type, :string,
@@ -382,17 +383,25 @@ defmodule Harbor.Web.CoreComponents do
       <label :if={@label} for={@id} class="block text-sm/6 font-medium text-gray-900 dark:text-white">
         {@label}
       </label>
-      <input
-        type={@type}
-        name={@name}
-        id={@id}
-        value={Phoenix.HTML.Form.normalize_value(@type, @value)}
-        class={[
-          @class || text_input_base_class(),
-          @errors != [] && (@error_class || text_input_error_class())
-        ]}
-        {@rest}
-      />
+      <div class="grid grid-cols-1">
+        <input
+          type={@type}
+          name={@name}
+          id={@id}
+          value={Phoenix.HTML.Form.normalize_value(@type, @value)}
+          class={[
+            @class || text_input_base_class(),
+            @icon && "col-start-1 row-start-1 pl-10",
+            @errors != [] && (@error_class || text_input_error_class())
+          ]}
+          {@rest}
+        />
+        <.icon
+          :if={@icon}
+          name={@icon}
+          class="pointer-events-none col-start-1 row-start-1 ml-3 size-5 self-center text-gray-400 dark:text-gray-500"
+        />
+      </div>
       <.error :for={msg <- @errors}>{msg}</.error>
     </div>
     """
