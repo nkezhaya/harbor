@@ -99,6 +99,63 @@ defmodule Harbor.Web.Admin.ProductLive.IndexTest do
     assert has_element?(view, "#products-#{first.id}")
   end
 
+  test "sorts by name and price and returns to newest first", %{conn: conn} do
+    [beanie, scarf] =
+      for {name, price} <- [{"Beanie", 60}, {"Scarf", 25}] do
+        product_fixture(%{
+          name: name,
+          status: :draft,
+          master_variant: %{price: Money.new(:USD, price)}
+        })
+      end
+
+    {:ok, view, _html} = live(conn, "/admin/products?status=draft")
+    assert has_element?(view, "#products-sort option[value=newest][selected]")
+
+    for {sort, first} <- [
+          {"name_asc", beanie},
+          {"name_desc", scarf},
+          {"price_desc", beanie},
+          {"price_asc", scarf}
+        ] do
+      view |> form("#products-search-form", sort: sort) |> render_change()
+
+      assert_patch(view, "/admin/products?sort=#{sort}&status=draft")
+      assert has_element?(view, "#products-sort option[value=#{sort}][selected]")
+      assert has_element?(view, "#products-#{first.id}:first-child")
+    end
+
+    view |> form("#products-search-form", sort: "newest") |> render_change()
+
+    assert_patch(view, "/admin/products?status=draft")
+    assert has_element?(view, "#products-sort option[value=newest][selected]")
+    assert has_element?(view, "#products-#{scarf.id}:first-child")
+  end
+
+  test "changing sort resets the page and breaks ties within search results", %{conn: conn} do
+    best_match = product_fixture(%{name: "Wool Blanket"})
+    beanie = product_fixture(%{name: "Beanie", description: "Merino wool"})
+    scarf = product_fixture(%{name: "Scarf", description: "Merino wool"})
+
+    {:ok, view, _html} =
+      live(conn, "/admin/products?page=2&per_page=1&search=wool&sort=name_desc")
+
+    assert has_element?(view, "#products-sort option[value=name_desc][selected]")
+    assert has_element?(view, "#products-#{scarf.id}")
+
+    view |> form("#products-search-form", sort: "name_asc") |> render_change()
+
+    assert_patch(view, "/admin/products?per_page=1&search=wool&sort=name_asc")
+    assert has_element?(view, "#products-search[value=wool]")
+    assert has_element?(view, "#products-#{best_match.id}")
+
+    view |> element("#products-pagination-next") |> render_click()
+
+    assert_patch(view, "/admin/products?page=2&per_page=1&search=wool&sort=name_asc")
+    assert has_element?(view, "#products-sort option[value=name_asc][selected]")
+    assert has_element?(view, "#products-#{beanie.id}")
+  end
+
   test "patches between pages while preserving filters, sort and page size", %{conn: conn} do
     [first, second] =
       for name <- ~w(Alpha Beta) do

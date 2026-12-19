@@ -62,9 +62,9 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
           />
           <.input
             id="products-sort"
-            name="sort"
+            form="products-search-form"
+            field={@form[:sort]}
             type="select"
-            value="newest"
             aria-label="Sort products by"
             options={[
               {"Newest first", "newest"},
@@ -153,16 +153,13 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
 
   @impl true
   def handle_event("search", params, socket) do
-    %{current_scope: scope, params: current_params} = socket.assigns
-    %{search: search} = ProductQuery.new(scope, params)
+    %{current_scope: scope, form: form} = socket.assigns
+    filters = form_params(ProductQuery.new(scope, params))
 
-    if search == current_params["search"] do
+    if filters == form.params do
       {:noreply, socket}
     else
-      params = Map.drop(current_params, ["page", "search"])
-      params = if search, do: Map.put(params, "search", search), else: params
-
-      {:noreply, push_patch(socket, to: products_path(socket, params), replace: true)}
+      {:noreply, push_patch(socket, to: search_path(socket, filters), replace: true)}
     end
   end
 
@@ -183,29 +180,44 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
   defp load_products(socket, params) do
     scope = socket.assigns.current_scope
     query = ProductQuery.new(scope, params)
+    filters = form_params(query)
     result = Catalog.list_products(scope, params)
     {products, pagination} = Map.pop!(result, :entries)
 
     socket
     |> assign(
-      params: params,
+      params: Map.merge(params, filters),
       pagination: pagination,
-      form: to_form(%{"search" => query.search}),
+      form: to_form(filters),
       searching?: not is_nil(query.search)
     )
     |> stream(:products, products, reset: true)
+  end
+
+  defp form_params(query) do
+    %{"search" => query.search, "sort" => query.sort}
   end
 
   defp last_page_disappears?(%{page: page, per_page: per_page, total: total}) do
     page > 1 and total - 1 == (page - 1) * per_page
   end
 
+  defp search_path(socket, filters) do
+    params =
+      socket.assigns.params
+      |> Map.delete("page")
+      |> Map.merge(filters)
+
+    products_path(socket, params)
+  end
+
   defp products_path(socket, params, page) do
-    params = if page == 1, do: Map.delete(params, "page"), else: Map.put(params, "page", page)
-    products_path(socket, params) <> "#products-header"
+    products_path(socket, Map.put(params, "page", page)) <> "#products-header"
   end
 
   defp products_path(socket, params) do
+    defaults = Map.put(form_params(%ProductQuery{}), "page", 1)
+    params = Map.reject(params, fn pair -> pair in defaults end)
     query = if map_size(params) > 0, do: Plug.Conn.Query.encode(params)
     URI.to_string(%URI{path: admin_path(socket, "/products"), query: query})
   end
