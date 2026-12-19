@@ -9,18 +9,21 @@ defmodule Harbor.CustomersTest do
   alias Harbor.Customers.{Address, Customer}
 
   describe "list_customers/1" do
-    test "returns all customers" do
-      admin_scope = admin_scope_fixture()
-      assert [_ | _] = Customers.list_customers(admin_scope)
+    test "excludes customers linked to unconfirmed accounts" do
+      scope = admin_scope_fixture()
+      unconfirmed_user_fixture()
+
+      assert Customers.list_customers(scope) == [scope.customer]
     end
   end
 
   describe "list_customers/2" do
-    test "paginates non-deleted customers newest first" do
+    test "excludes deleted customers and unconfirmed accounts before paginating newest first" do
       scope = admin_scope_fixture()
       older = customer_fixture(scope)
       deleted = customer_fixture(scope)
       newest = customer_fixture(scope)
+      unconfirmed_user_fixture()
       {:ok, _} = Customers.delete_customer(scope, deleted)
 
       assert %{entries: [^newest, ^older], page: 1, per_page: 2, total: 3, total_pages: 2} =

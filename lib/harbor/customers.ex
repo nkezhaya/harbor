@@ -5,12 +5,13 @@ defmodule Harbor.Customers do
   import Ecto.Query
   import Harbor.Authorization
 
-  alias Harbor.Accounts.Scope
+  alias Harbor.Accounts.{Scope, User}
   alias Harbor.Customers.{Address, Customer, CustomerQuery}
   alias Harbor.Repo
 
   @doc """
-  Returns all non-deleted customers for admins.
+  Lists non-deleted customers for admins. Customers with a linked account
+  are included only after the account is confirmed.
   """
   def list_customers(%Scope{} = scope) do
     scope
@@ -19,7 +20,7 @@ defmodule Harbor.Customers do
   end
 
   @doc """
-  Returns a page of non-deleted customers for admins, newest first.
+  Returns a page of customers from `list_customers/1`, newest first.
 
   Accepts `"page"` and `"per_page"` parameters and returns entries and
   pagination metadata as in `Harbor.Repo.paginate/2`.
@@ -33,7 +34,11 @@ defmodule Harbor.Customers do
 
   defp customers_query(scope) do
     ensure_admin!(scope)
-    where(Customer, [c], is_nil(c.deleted_at))
+
+    Customer
+    |> join(:left, [c], u in User, on: u.id == c.user_id)
+    |> where([c], is_nil(c.deleted_at))
+    |> where([c, u], is_nil(c.user_id) or not is_nil(u.confirmed_at))
   end
 
   @doc """
