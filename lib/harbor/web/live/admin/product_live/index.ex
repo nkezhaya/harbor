@@ -51,9 +51,9 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
           </.form>
           <.input
             id="products-status"
-            name="status"
+            form="products-search-form"
+            field={@form[:status]}
             type="select"
-            value=""
             aria-label="Filter by status"
             prompt="All statuses"
             options={
@@ -189,13 +189,13 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
       params: Map.merge(params, filters),
       pagination: pagination,
       form: to_form(filters),
-      searching?: not is_nil(query.search)
+      searching?: not is_nil(query.search) or not is_nil(query.status)
     )
     |> stream(:products, products, reset: true)
   end
 
   defp form_params(query) do
-    %{"search" => query.search, "sort" => query.sort}
+    %{"search" => query.search, "status" => query.status, "sort" => query.sort}
   end
 
   defp last_page_disappears?(%{page: page, per_page: per_page, total: total}) do

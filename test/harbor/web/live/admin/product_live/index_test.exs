@@ -99,6 +99,23 @@ defmodule Harbor.Web.Admin.ProductLive.IndexTest do
     assert has_element?(view, "#products-#{first.id}")
   end
 
+  test "filters by status and restores all products when cleared", %{conn: conn, product: active} do
+    draft = product_fixture(%{status: :draft})
+    {:ok, view, _html} = live(conn, "/admin/products")
+
+    view |> form("#products-search-form", status: "draft") |> render_change()
+
+    assert_patch(view, "/admin/products?status=draft")
+    assert has_element?(view, "#products-#{draft.id}")
+    refute has_element?(view, "#products-#{active.id}")
+
+    view |> form("#products-search-form", status: "") |> render_change()
+
+    assert_patch(view, "/admin/products")
+    assert has_element?(view, "#products-#{active.id}")
+    assert has_element?(view, "#products-#{draft.id}")
+  end
+
   test "sorts by name and price and returns to newest first", %{conn: conn} do
     [beanie, scarf] =
       for {name, price} <- [{"Beanie", 60}, {"Scarf", 25}] do
