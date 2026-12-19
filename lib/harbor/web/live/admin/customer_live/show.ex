@@ -22,7 +22,7 @@ defmodule Harbor.Web.Admin.CustomerLive.Show do
           </.button>
           <.button
             variant="primary"
-            navigate={admin_path(@socket, "/customers/#{@customer.id}/edit?return_to=show")}
+            navigate={admin_path(@socket, "/customers/#{@customer.id}/edit", return_to: "show")}
           >
             <.icon name="hero-pencil-square" /> Edit customer
           </.button>

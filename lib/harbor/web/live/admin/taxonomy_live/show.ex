@@ -22,7 +22,7 @@ defmodule Harbor.Web.Admin.TaxonomyLive.Show do
           </.button>
           <.button
             id="edit-taxonomy"
-            navigate={admin_path(@socket, "/taxonomies/#{@taxonomy.id}/edit?return_to=show")}
+            navigate={admin_path(@socket, "/taxonomies/#{@taxonomy.id}/edit", return_to: "show")}
           >
             Edit Taxonomy
           </.button>

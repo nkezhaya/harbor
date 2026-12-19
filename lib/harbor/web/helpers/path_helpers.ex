@@ -3,22 +3,28 @@ defmodule Harbor.Web.PathHelpers do
   Path helper functions for Harbor routes.
   """
 
+  import Phoenix.VerifiedRoutes, only: [unverified_path: 4]
+
   @doc """
-  Returns the path for the given admin route.
+  Returns the path for the given admin route with optional query parameters.
 
   ## Examples
 
       admin_path(@socket)                    #=> "/admin"
       admin_path(@socket, "/products")       #=> "/admin/products"
       admin_path(conn, "/products/new")      #=> "/admin/products/new"
+      admin_path(conn, "/products", page: 2) #=> "/admin/products?page=2"
   """
-  def admin_path(socket_or_conn, path \\ "")
+  def admin_path(socket_or_conn, path \\ "", params \\ %{})
 
-  def admin_path(%Phoenix.LiveView.Socket{router: router}, path),
-    do: router.__harbor_prefix__() <> path
+  def admin_path(%Phoenix.LiveView.Socket{router: router} = socket, path, params) do
+    unverified_path(socket, router, router.__harbor_prefix__() <> path, params)
+  end
 
-  def admin_path(%Plug.Conn{} = conn, path),
-    do: conn.private.phoenix_router.__harbor_prefix__() <> path
+  def admin_path(%Plug.Conn{} = conn, path, params) do
+    router = Phoenix.Controller.router_module(conn)
+    unverified_path(conn, router, router.__harbor_prefix__() <> path, params)
+  end
 
   @doc """
   Generates a full URL from a path string.

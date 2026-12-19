@@ -45,7 +45,7 @@ defmodule Harbor.Web.Admin.OrderLive.Index do
           </.link>
           <.link
             :for={status <- @statuses}
-            navigate={admin_path(@socket, "/orders?status=#{status}")}
+            navigate={admin_path(@socket, "/orders", status: status)}
             class={tab_classes(@status_filter == status)}
           >
             {humanize(status)}

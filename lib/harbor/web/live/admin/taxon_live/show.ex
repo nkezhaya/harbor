@@ -26,7 +26,8 @@ defmodule Harbor.Web.Admin.TaxonLive.Show do
             navigate={
               admin_path(
                 @socket,
-                "/taxonomies/#{@taxonomy.id}/taxons/#{@taxon.id}/edit?return_to=show"
+                "/taxonomies/#{@taxonomy.id}/taxons/#{@taxon.id}/edit",
+                return_to: "show"
               )
             }
           >

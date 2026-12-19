@@ -100,7 +100,10 @@ defmodule Harbor.Web.AdminLayouts do
         </div>
       </div>
 
-      <div class="hidden lg:fixed lg:inset-y-0 lg:z-40 lg:flex lg:w-72 lg:flex-col lg:border-r lg:border-gray-200 lg:bg-white lg:px-6 lg:py-8 dark:lg:border-white/10 dark:lg:bg-gray-900">
+      <div
+        id="admin-desktop-sidebar"
+        class="hidden lg:fixed lg:inset-y-0 lg:z-40 lg:flex lg:w-72 lg:flex-col lg:border-r lg:border-gray-200 lg:bg-white lg:px-6 lg:py-8 dark:lg:border-white/10 dark:lg:bg-gray-900"
+      >
         <div class="flex grow flex-col gap-y-6">
           <.sidebar_brand />
           <.sidebar_nav nav_items={@nav_items} />
@@ -147,12 +150,17 @@ defmodule Harbor.Web.AdminLayouts do
         <li>
           <ul role="list" class="-mx-2 space-y-1">
             <li :for={item <- @nav_items}>
-              <.link navigate={item.href} class={nav_link_classes(item)}>
-                <.icon name={item.icon} class={nav_icon_classes(item)} />
+              <.link navigate={item.href} class={nav_link_classes(item.active?)}>
+                <.icon name={item.icon} class={nav_icon_classes(item.active?)} />
                 {item.label}
               </.link>
             </li>
           </ul>
+        </li>
+        <li class="-mx-2">
+          <.link href="/" class={nav_link_classes(false)}>
+            <.icon name="hero-building-storefront" class={nav_icon_classes(false)} /> View Store
+          </.link>
         </li>
       </ul>
     </nav>
@@ -199,25 +207,25 @@ defmodule Harbor.Web.AdminLayouts do
     """
   end
 
-  defp nav_link_classes(%{active?: true}) do
+  defp nav_link_classes(true) do
     [
       "group flex items-center gap-x-3 rounded-md px-2.5 py-2 text-sm font-semibold leading-6",
       "bg-gray-100 text-indigo-600 dark:bg-white/10 dark:text-white"
     ]
   end
 
-  defp nav_link_classes(%{active?: false}) do
+  defp nav_link_classes(false) do
     [
       "group flex items-center gap-x-3 rounded-md px-2.5 py-2 text-sm font-semibold leading-6",
       "text-gray-600 hover:bg-gray-100 hover:text-indigo-600 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white"
     ]
   end
 
-  defp nav_icon_classes(%{active?: true}) do
+  defp nav_icon_classes(true) do
     ["size-5 text-indigo-600 dark:text-white"]
   end
 
-  defp nav_icon_classes(%{active?: false}) do
+  defp nav_icon_classes(false) do
     ["size-5 text-gray-400 group-hover:text-indigo-600 dark:group-hover:text-white"]
   end
 

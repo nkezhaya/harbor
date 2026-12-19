@@ -26,7 +26,7 @@ defmodule Harbor.Web.Admin.OrderLive.Show do
           </.button>
           <.button
             variant="primary"
-            navigate={admin_path(@socket, "/orders/#{@order.id}/edit?return_to=show")}
+            navigate={admin_path(@socket, "/orders/#{@order.id}/edit", return_to: "show")}
           >
             <.icon name="hero-pencil-square" /> Edit order
           </.button>
