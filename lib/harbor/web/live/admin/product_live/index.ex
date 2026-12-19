@@ -218,7 +218,6 @@ defmodule Harbor.Web.Admin.ProductLive.Index do
   defp products_path(socket, params) do
     defaults = Map.put(form_params(%ProductQuery{}), "page", 1)
     params = Map.reject(params, fn pair -> pair in defaults end)
-    query = if map_size(params) > 0, do: Plug.Conn.Query.encode(params)
-    URI.to_string(%URI{path: admin_path(socket, "/products"), query: query})
+    admin_path(socket, "/products", params)
   end
 end
