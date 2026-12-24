@@ -7,10 +7,11 @@ defmodule Harbor.Orders.OrderQuery do
 
   import Harbor.Authorization
 
+  alias Harbor.Orders.Order
+
   @primary_key false
   embedded_schema do
-    field :status, Ecto.Enum, values: [:draft, :pending, :paid, :shipped, :delivered, :canceled]
-
+    field :status, Ecto.Enum, values: Ecto.Enum.values(Order, :status) ++ [:open, :all]
     field :customer_id, :binary_id
   end
 
@@ -31,7 +32,8 @@ defmodule Harbor.Orders.OrderQuery do
     |> order_by(desc: :inserted_at)
   end
 
-  defp filter_by_status(q, nil), do: q
+  defp filter_by_status(q, status) when status in [nil, :all], do: q
+  defp filter_by_status(q, :open), do: where(q, [o], o.status in [:pending, :paid, :shipped])
   defp filter_by_status(q, status), do: where(q, [o], o.status == ^status)
 
   defp filter_by_customer(q, customer_id, scope, opts) do
